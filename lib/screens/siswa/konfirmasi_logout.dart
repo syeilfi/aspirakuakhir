@@ -11,23 +11,29 @@ class KonfirmasiLogout extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
-
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
 
-              // ILUSTRASI LOGOUT
-              Icon(
-                Icons.logout_rounded,
-                size: 105,
-                color: biruMuda,
-              ),
+              // LOGO ASPIRAKU
+              SizedBox(
+  width: 200,
+  height: 200,
+  child: Transform.scale(
+    scale: 2.0,
+    child: Image.asset(
+      'assets/images/logo.png',
+      fit: BoxFit.contain,
+    ),
+  ),
+),
 
-              const SizedBox(height: 30),
+const SizedBox(height: 10),
+
+              const SizedBox(height: 20),
 
               // JUDUL
               Text(

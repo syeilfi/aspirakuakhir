@@ -6,6 +6,7 @@ import 'daftar_siswa.dart';
 import 'daftar_guru.dart';
 import 'daftar_pengaduan.dart';
 import 'notifikasi_admin.dart';
+import 'profil_admin.dart';
 import 'widgets/bottom_nav_admin.dart';
 
 class DashboardAdmin extends StatelessWidget {
@@ -312,8 +313,13 @@ class DashboardAdmin extends StatelessWidget {
     ),
   );
 } else if (index == 3) {
-            tampilPesan(context, 'Halaman Profil Admin');
-          }
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => const ProfilAdmin(),
+    ),
+  );
+}
         },
       ),
     );

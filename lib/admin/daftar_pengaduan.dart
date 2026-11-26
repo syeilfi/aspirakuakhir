@@ -1,6 +1,10 @@
 
 import 'package:flutter/material.dart';
 import 'dashboard_admin.dart';
+import 'notifikasi_admin.dart';
+import 'profil_admin.dart';
+import 'detail_penugasan_admin.dart';
+import 'detail_laporan_admin.dart';
 
 class DaftarPengaduan extends StatefulWidget {
   final String filterAwal;
@@ -419,47 +423,55 @@ if (jumlahHalaman > 1)
       ),
 
       // BOTTOM NAVIGATION
-      bottomNavigationBar: Container(
-        height: 57,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 3,
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            ikonNavbar(Icons.home, false, () {
-  Navigator.pushAndRemoveUntil(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const DashboardAdmin(),
-    ),
-    (route) => false,
-  );
-}),
-            ikonNavbar(Icons.assignment_turned_in, true, () {}),
-            ikonNavbar(Icons.notifications, false, () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Halaman Notifikasi belum dibuat'),
-                ),
-              );
-            }),
-            ikonNavbar(Icons.account_circle, false, () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Halaman Profil Admin belum dibuat'),
-                ),
-              );
-            }),
-          ],
-        ),
+bottomNavigationBar: Container(
+  height: 57,
+  decoration: const BoxDecoration(
+    color: Colors.white,
+    boxShadow: [
+      BoxShadow(
+        color: Colors.black12,
+        blurRadius: 3,
       ),
+    ],
+  ),
+  child: Row(
+    mainAxisAlignment: MainAxisAlignment.spaceAround,
+    children: [
+      // HOME
+      ikonNavbar(Icons.home, false, () {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const DashboardAdmin(),
+          ),
+        );
+      }),
+
+      // DAFTAR PENGADUAN
+      ikonNavbar(Icons.assignment_turned_in, true, () {}),
+
+      // NOTIFIKASI
+      ikonNavbar(Icons.notifications, false, () {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const NotifikasiAdmin(),
+          ),
+        );
+      }),
+
+      // PROFIL
+      ikonNavbar(Icons.account_circle, false, () {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const ProfilAdmin(),
+          ),
+        );
+      }),
+    ],
+  ),
+),
     );
   }
 
@@ -500,12 +512,15 @@ if (jumlahHalaman > 1)
   Widget kartuPengaduan(Map<String, dynamic> data) {
     return GestureDetector(
       onTap: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Detail ${data['judul']}'),
-          ),
-        );
-      },
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => DetailLaporanAdmin(
+        data: data,
+      ),
+    ),
+  );
+},
       child: Container(
         margin: const EdgeInsets.only(bottom: 9),
         padding: const EdgeInsets.symmetric(

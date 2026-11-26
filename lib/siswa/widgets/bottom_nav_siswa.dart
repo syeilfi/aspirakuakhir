@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import '../../constants/app_colors.dart';
 
 class BottomNav extends StatelessWidget {
   final int selectedIndex;
@@ -45,9 +46,9 @@ class BottomNav extends StatelessWidget {
       icon: Icon(
         icon,
         size: 24,
-        color: selectedIndex == index
-            ? const Color(0xFF35699F)
-            : const Color(0xFF65A9C3),
+       color: selectedIndex == index
+       ? AppColors.biru
+       : AppColors.biruMuda,
       ),
     );
   }

@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'siswa/dashboard_siswa.dart';
 import 'admin/dashboard_admin.dart';
+import 'guru/dashboard_guru.dart';
 
 class PreviewRole extends StatelessWidget {
   const PreviewRole({super.key});
@@ -86,7 +87,7 @@ class PreviewRole extends StatelessWidget {
       height: 58,
       margin: const EdgeInsets.only(bottom: 14),
       child: ElevatedButton.icon(
-       onPressed: () {
+      onPressed: () {
   if (nama == 'Siswa') {
     Navigator.push(
       context,
@@ -94,17 +95,18 @@ class PreviewRole extends StatelessWidget {
         builder: (context) => const DashboardSiswa(),
       ),
     );
+  } else if (nama == 'Guru') {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const DashboardGuru(),
+      ),
+    );
   } else if (nama == 'Admin') {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => const DashboardAdmin(),
-      ),
-    );
-  } else {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Dashboard $nama belum dibuat.'),
       ),
     );
   }

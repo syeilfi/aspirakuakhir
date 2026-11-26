@@ -5,6 +5,8 @@ import 'buat_pengaduan.dart';
 import 'riwayat_pengaduan.dart';
 import 'profil_siswa.dart';
 import 'widgets/bottom_nav_siswa.dart';
+import '../constants/app_colors.dart';
+import '../constants/app_fonts.dart';
 
 class DashboardSiswa extends StatefulWidget {
   const DashboardSiswa({super.key});
@@ -16,8 +18,8 @@ class DashboardSiswa extends StatefulWidget {
 class _DashboardSiswaState extends State<DashboardSiswa> {
   int selectedIndex = 0;
 
-  final Color biru = const Color(0xFF293B95);
-  final Color biruMuda = const Color(0xFF65A9C3);
+  final Color biru = AppColors.biruTua;
+  final Color biruMuda = AppColors.biruMuda;
 
   // NAVIGASI BOTTOM NAV
   void pilihMenu(int index) {
@@ -83,7 +85,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
-                            color: Colors.indigo,
+                            color: AppColors.biruTua,
                           ),
                         ),
 
@@ -91,7 +93,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                           'SMK Negeri 8 Malang',
                           style: TextStyle(
                             fontSize: 9,
-                            color: Colors.blue,
+                            color: AppColors.abuAbu,
                           ),
                         ),
                       ],
@@ -221,7 +223,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                 padding: const EdgeInsets.all(12),
 
                 decoration: BoxDecoration(
-                  color: const Color(0xFFB2D3E1),
+                  color: AppColors.biruMuda,
                   borderRadius: BorderRadius.circular(7),
                 ),
 
@@ -242,7 +244,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                           Text(
                             'Aspiraku',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 14,
                               fontWeight: FontWeight.bold,
                               color: biru,
                             ),
@@ -255,7 +257,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                             'berperan menciptakan lingkungan '
                             'sekolah yang lebih baik.',
                             style: TextStyle(
-                              fontSize: 8,
+                              fontSize: 10,
                               color: Color(0xFF35699F),
                               height: 1.3,
                             ),

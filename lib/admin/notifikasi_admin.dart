@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'daftar_pengaduan.dart';
 import 'detail_penugasan_admin.dart';
+import 'profil_admin.dart';
+import 'dashboard_admin.dart';
 import 'widgets/bottom_nav_admin.dart';
 
 class NotifikasiAdmin extends StatefulWidget {
@@ -20,13 +22,12 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
   final List<Map<String, dynamic>> daftarNotifikasi = [
     {
       'judul': 'Pengaduan Baru',
-      'deskripsi':
-          'Kerusakan kipas di ruang kelas XI RPL C',
+      'deskripsi': 'Kerusakan kipas di ruang kelas XI RPL C',
       'tanggal': '19 November 2026',
       'waktu': '09.30 WIB',
       'status': 'Menunggu',
       'jenis': 'Baru',
-      'icon': Icons.description_outlined,
+      'icon': Icons.bookmark_border,
       'baru': true,
     },
     {
@@ -36,7 +37,7 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
       'waktu': '08.15 WIB',
       'status': 'Diproses',
       'jenis': 'Status',
-      'icon': Icons.assignment_outlined,
+      'icon': Icons.assignment_turned_in_outlined,
       'baru': false,
     },
     {
@@ -46,11 +47,12 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
       'waktu': '13.20 WIB',
       'status': 'Selesai',
       'jenis': 'Status',
-      'icon': Icons.fact_check_outlined,
+      'icon': Icons.check_box_outlined,
       'baru': false,
     },
   ];
 
+  // FILTER NOTIFIKASI
   List<Map<String, dynamic>> get notifikasiTampil {
     if (filterAktif == 'Tugas Baru') {
       return daftarNotifikasi
@@ -73,21 +75,21 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
       backgroundColor: Colors.white,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(18, 38, 18, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // HEADER
+              // JUDUL
               Text(
                 'Notifikasi',
                 style: TextStyle(
                   color: biru,
-                  fontSize: 22,
+                  fontSize: 20,
                   fontWeight: FontWeight.bold,
                 ),
               ),
 
-              const SizedBox(height: 22),
+              const SizedBox(height: 14),
 
               // FILTER
               Row(
@@ -95,11 +97,11 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
                   Expanded(
                     child: tombolFilter('Semua'),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: tombolFilter('Tugas Baru'),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: tombolStatus(),
                   ),
@@ -112,9 +114,16 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
               Expanded(
                 child: notifikasiTampil.isEmpty
                     ? const Center(
-                        child: Text('Tidak ada notifikasi'),
+                        child: Text(
+                          'Tidak ada notifikasi',
+                          style: TextStyle(
+                            color: Colors.grey,
+                            fontSize: 13,
+                          ),
+                        ),
                       )
                     : ListView.builder(
+                        padding: EdgeInsets.zero,
                         itemCount: notifikasiTampil.length,
                         itemBuilder: (context, index) {
                           return kartuNotifikasi(
@@ -133,9 +142,14 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
         selectedIndex: 2,
         onTap: (index) {
           if (index == 0) {
-            Navigator.pop(context);
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const DashboardAdmin(),
+              ),
+            );
           } else if (index == 1) {
-            Navigator.push(
+            Navigator.pushReplacement(
               context,
               MaterialPageRoute(
                 builder: (context) => const DaftarPengaduan(),
@@ -144,9 +158,10 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
           } else if (index == 2) {
             // Tetap di halaman Notifikasi
           } else if (index == 3) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Halaman Profil Admin belum tersedia'),
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const ProfilAdmin(),
               ),
             );
           }
@@ -155,38 +170,47 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     );
   }
 
-  // TOMBOL FILTER BIASA
+  // FILTER KAPSUL
   Widget tombolFilter(String nama) {
     bool aktif = filterAktif == nama;
 
-    return OutlinedButton(
-      onPressed: () {
-        setState(() {
-          filterAktif = nama;
-          statusDipilih = null;
-        });
-      },
-      style: OutlinedButton.styleFrom(
-        backgroundColor: aktif ? biru : Colors.white,
-        foregroundColor: aktif ? Colors.white : biru,
-        side: BorderSide(
-          color: aktif ? biru : Colors.grey.shade300,
+    return SizedBox(
+      height: 27,
+      child: OutlinedButton(
+        onPressed: () {
+          setState(() {
+            filterAktif = nama;
+            statusDipilih = null;
+          });
+        },
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          backgroundColor:
+              aktif ? const Color(0xFF7299B8) : const Color(0xFFF5F8F8),
+          foregroundColor: aktif ? Colors.white : const Color(0xFF8AA8A8),
+          side: BorderSide(
+            color: aktif
+                ? const Color(0xFF7299B8)
+                : const Color(0xFFD5E0E0),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
         ),
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
-      ),
-      child: FittedBox(
-        child: Text(
-          nama,
-          style: const TextStyle(fontSize: 11),
+        child: FittedBox(
+          child: Text(
+            nama,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
       ),
     );
   }
 
-  // DROPDOWN STATUS
+  // FILTER STATUS
   Widget tombolStatus() {
     return PopupMenuButton<String>(
       onSelected: (value) {
@@ -210,43 +234,29 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
         ),
       ],
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          vertical: 11,
-          horizontal: 8,
-        ),
+        height: 27,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
         decoration: BoxDecoration(
-          color: filterAktif == 'Status' ? biru : Colors.white,
+          color: filterAktif == 'Status'
+              ? const Color(0xFF7299B8)
+              : const Color(0xFFF5F8F8),
           border: Border.all(
             color: filterAktif == 'Status'
-                ? biru
-                : Colors.grey.shade300,
+                ? const Color(0xFF7299B8)
+                : const Color(0xFFD5E0E0),
           ),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(20),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Flexible(
-              child: Text(
-                statusDipilih ?? 'Status',
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: filterAktif == 'Status'
-                      ? Colors.white
-                      : biru,
-                  fontSize: 11,
-                ),
-              ),
-            ),
-            const SizedBox(width: 3),
-            Icon(
-              Icons.keyboard_arrow_down,
-              size: 17,
-              color: filterAktif == 'Status'
-                  ? Colors.white
-                  : biru,
-            ),
-          ],
+        child: Text(
+          statusDipilih ?? 'Status',
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: filterAktif == 'Status'
+                ? Colors.white
+                : const Color(0xFF8AA8A8),
+            fontSize: 10,
+          ),
         ),
       ),
     );
@@ -256,93 +266,118 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
   Widget kartuNotifikasi(Map<String, dynamic> data) {
     return InkWell(
       onTap: () {
-  if (data['jenis'] == 'Baru') {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => DetailPenugasanAdmin(
-          data: data,
-        ),
-      ),
-    );
-  } else {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Halaman detail informasi pengaduan akan dibuat berikutnya',
-        ),
-      ),
-    );
-  }
-},
+        if (data['jenis'] == 'Baru') {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => DetailPenugasanAdmin(
+                data: data,
+              ),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Halaman detail informasi pengaduan akan dibuat berikutnya',
+              ),
+            ),
+          );
+        }
+      },
       borderRadius: BorderRadius.circular(10),
       child: Container(
         width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 13),
-        padding: const EdgeInsets.all(14),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 9,
+          vertical: 9,
+        ),
         decoration: BoxDecoration(
-          color: const Color(0xFFF8FAFB),
+          color: const Color(0xFFF5F8F8),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: Colors.grey.shade300,
+            color: const Color(0xFFD5DEDE),
+            width: 0.8,
           ),
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              data['icon'],
-              color: biru,
-              size: 29,
+            // IKON
+            Container(
+              width: 29,
+              height: 29,
+              decoration: BoxDecoration(
+                color: const Color(0xFFE0EDF3),
+                border: Border.all(
+                  color: const Color(0xFFB8D0DD),
+                ),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Icon(
+                data['icon'] as IconData,
+                color: const Color(0xFF386A9C),
+                size: 19,
+              ),
             ),
 
-            const SizedBox(width: 12),
+            const SizedBox(width: 9),
 
+            // INFORMASI NOTIFIKASI
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     data['judul'],
-                    style: TextStyle(
-                      color: biru,
+                    style: const TextStyle(
+                      color: Color(0xFF294B82),
                       fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                      fontSize: 11,
                     ),
                   ),
 
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 3),
 
                   Text(
                     data['deskripsi'],
                     style: const TextStyle(
                       color: Color(0xFF505050),
-                      fontSize: 12,
+                      fontSize: 9,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
 
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 3),
 
                   Text(
                     '${data['tanggal']} • ${data['waktu']}',
-                    style: TextStyle(
-                      color: Colors.grey.shade600,
-                      fontSize: 10,
+                    style: const TextStyle(
+                      color: Color(0xFF666666),
+                      fontSize: 8,
                     ),
                   ),
                 ],
               ),
             ),
 
+            const SizedBox(width: 5),
+
+            // PENANDA NOTIFIKASI
             if (data['baru'] == true)
-              const CircleAvatar(
-                radius: 5,
-                backgroundColor: Color(0xFFFFC107),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 19, right: 2),
+                child: CircleAvatar(
+                  radius: 3.5,
+                  backgroundColor: Color(0xFFE5B93E),
+                ),
               )
             else
-              Icon(
+              const Icon(
                 Icons.chevron_right,
-                color: biru,
+                color: Color(0xFF777777),
+                size: 19,
               ),
           ],
         ),
@@ -350,3 +385,4 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     );
   }
 }
+

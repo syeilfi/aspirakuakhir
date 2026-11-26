@@ -1,31 +1,10 @@
 
 import 'package:flutter/material.dart';
+
 import 'profil_siswa.dart';
+import 'detail_pengaduan.dart';
 import 'widgets/bottom_nav_siswa.dart';
-
-class DataPengaduan {
-  final String judul;
-  final String kategori;
-  final String tanggal;
-  final String status;
-  final IconData icon;
-  final String deskripsi;
-  final String pengirim;
-  final String tanggapan;
-  final String foto;
-
-  const DataPengaduan({
-    required this.judul,
-    required this.kategori,
-    required this.tanggal,
-    required this.status,
-    required this.icon,
-    required this.deskripsi,
-    required this.pengirim,
-    required this.tanggapan,
-    required this.foto,
-  });
-}
+import '../constants/app_colors.dart';
 
 // ==================================
 // HALAMAN RIWAYAT PENGADUAN
@@ -50,8 +29,7 @@ class _RiwayatPengaduanState
   int selectedIndex = 1;
   late String filterAktif;
 
-  final Color biru = const Color(0xFF293B95);
-  final Color biruMuda = const Color(0xFF65A9C3);
+  final Color biru = AppColors.biruTua;
 
   @override
   void initState() {
@@ -59,7 +37,10 @@ class _RiwayatPengaduanState
     filterAktif = widget.filterAwal;
   }
 
+  // ==================================
   // DATA CONTOH PENGADUAN
+  // ==================================
+
   final List<DataPengaduan> daftarPengaduan = [
     const DataPengaduan(
       judul: 'Kipas Kelas XII-Tkj B Rusak',
@@ -112,7 +93,10 @@ class _RiwayatPengaduanState
     ),
   ];
 
+  // ==================================
   // WARNA STATUS
+  // ==================================
+
   Color warnaStatus(String status) {
     if (status == 'Selesai') {
       return const Color(0xFF4DDB5B);
@@ -123,7 +107,10 @@ class _RiwayatPengaduanState
     }
   }
 
+  // ==================================
   // FILTER DATA PENGADUAN
+  // ==================================
+
   List<DataPengaduan> get daftarFilter {
     if (filterAktif == 'Semua') {
       return daftarPengaduan;
@@ -146,7 +133,9 @@ class _RiwayatPengaduanState
 
             // HEADER
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
+              padding: const EdgeInsets.fromLTRB(
+                14, 18, 14, 18,
+              ),
               child: Row(
                 children: [
                   IconButton(
@@ -172,7 +161,9 @@ class _RiwayatPengaduanState
             // FILTER STATUS
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+              ),
               child: Row(
                 children: [
                   filterButton('Semua'),
@@ -186,43 +177,75 @@ class _RiwayatPengaduanState
             const SizedBox(height: 16),
 
             // DAFTAR PENGADUAN
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                ),
-                itemCount: daftarFilter.length,
-                itemBuilder: (context, index) {
-                  final data = daftarFilter[index];
-
-                  return kartuPengaduan(data);
-                },
+            Expanded( // code ini itu buat kalau nanti data nya kosong muncul belum ada pengaduan tapi kalau ada data langsung di tampilkan listview.builder
+  child: daftarFilter.isEmpty
+      ? Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.inbox_outlined,
+                size: 65,
+                color: AppColors.biruMuda,
               ),
-            ),
+              const SizedBox(height: 12),
+              Text(
+                'Belum ada pengaduan',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.biruTua,
+                ),
+              ),
+              const SizedBox(height: 5),
+              const Text(
+                'Pengaduan dengan status ini belum tersedia.',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.black54,
+                ),
+              ),
+            ],
+          ),
+        )
+      : ListView.builder(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+          ),
+          itemCount: daftarFilter.length,
+          itemBuilder: (context, index) {
+            final data = daftarFilter[index];
+            return kartuPengaduan(data);
+          },
+        ),
+),
           ],
         ),
       ),
 
-     // BOTTOM NAVIGATION
-bottomNavigationBar: BottomNav(
-  selectedIndex: selectedIndex,
-  onTap: (index) {
-    if (index == 0) {
-      Navigator.pop(context);
-    } else if (index == 2) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const ProfilSiswa(),
-        ),
-      );
-    }
-  },
-),
+      // BOTTOM NAVIGATION
+      bottomNavigationBar: BottomNav(
+        selectedIndex: selectedIndex,
+        onTap: (index) {
+          if (index == 0) {
+            Navigator.pop(context);
+          } else if (index == 2) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const ProfilSiswa(),
+              ),
+            );
+          }
+        },
+      ),
     );
   }
 
+  // ==================================
   // TOMBOL FILTER
+  // ==================================
+
   Widget filterButton(String nama) {
     bool aktif = filterAktif == nama;
 
@@ -232,6 +255,7 @@ bottomNavigationBar: BottomNav(
           filterAktif = nama;
         });
       },
+
       child: Container(
         margin: const EdgeInsets.only(right: 7),
         padding: const EdgeInsets.symmetric(
@@ -239,18 +263,23 @@ bottomNavigationBar: BottomNav(
           vertical: 6,
         ),
         decoration: BoxDecoration(
-          color: aktif ? const Color(0xFF65A9C3) : Colors.white,
+          color: aktif
+              ? AppColors.biruMuda
+              : Colors.white,
+
           border: Border.all(
             color: aktif
-                ? const Color(0xFF65A9C3)
+                ? AppColors.biruMuda
                 : const Color(0xFFD4DEDF),
           ),
+
           borderRadius: BorderRadius.circular(20),
         ),
+
         child: Text(
           nama,
           style: TextStyle(
-            fontSize: 9,
+            fontSize: 11,
             color: aktif ? Colors.white : Colors.grey,
             fontWeight: FontWeight.bold,
           ),
@@ -259,7 +288,10 @@ bottomNavigationBar: BottomNav(
     );
   }
 
+  // ==================================
   // KARTU PENGADUAN
+  // ==================================
+
   Widget kartuPengaduan(DataPengaduan data) {
     return GestureDetector(
       onTap: () {
@@ -276,6 +308,7 @@ bottomNavigationBar: BottomNav(
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(9),
+
         decoration: BoxDecoration(
           color: const Color(0xFFF3F8F8),
           border: Border.all(
@@ -286,26 +319,30 @@ bottomNavigationBar: BottomNav(
 
         child: Row(
           children: [
+
+            // IKON KATEGORI
             CircleAvatar(
-              radius: 17,
+              radius: 20,
               backgroundColor: const Color(0xFFB2D3E1),
               child: Icon(
                 data.icon,
-                color: const Color(0xFF293B95),
-                size: 19,
+                color: AppColors.biruTua,
+                size: 22,
               ),
             ),
 
             const SizedBox(width: 9),
 
+            // INFORMASI PENGADUAN
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+
                   Text(
                     data.judul,
                     style: TextStyle(
-                      fontSize: 9,
+                      fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: biru,
                     ),
@@ -316,7 +353,7 @@ bottomNavigationBar: BottomNav(
                   Text(
                     data.kategori,
                     style: const TextStyle(
-                      fontSize: 8,
+                      fontSize: 10,
                       color: Colors.black87,
                     ),
                   ),
@@ -324,7 +361,7 @@ bottomNavigationBar: BottomNav(
                   Text(
                     data.tanggal,
                     style: const TextStyle(
-                      fontSize: 8,
+                      fontSize: 10,
                       color: Colors.black54,
                     ),
                   ),
@@ -332,17 +369,21 @@ bottomNavigationBar: BottomNav(
               ),
             ),
 
+            // STATUS PENGADUAN
             Column(
               children: [
+
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 4,
                   ),
+
                   decoration: BoxDecoration(
                     color: warnaStatus(data.status),
                     borderRadius: BorderRadius.circular(15),
                   ),
+
                   child: Text(
                     data.status,
                     style: const TextStyle(
@@ -365,292 +406,6 @@ bottomNavigationBar: BottomNav(
           ],
         ),
       ),
-    );
-  }
-}
-
-// ==================================
-// HALAMAN DETAIL PENGADUAN
-// ==================================
-
-class DetailPengaduan extends StatelessWidget {
-  final DataPengaduan data;
-
-  const DetailPengaduan({
-    super.key,
-    required this.data,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final Color biru = const Color(0xFF293B95);
-
-    Color warnaStatus = data.status == 'Selesai'
-        ? const Color(0xFF4DDB5B)
-        : data.status == 'Proses'
-            ? const Color(0xFFE9B94E)
-            : const Color(0xFF8ABDD1);
-
-    return Scaffold(
-      backgroundColor: Colors.white,
-
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-
-            // HEADER
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: Icon(
-                      Icons.arrow_back,
-                      color: biru,
-                    ),
-                  ),
-
-                  Text(
-                    'Detail Pengaduan',
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold,
-                      color: biru,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                ),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3F8F8),
-                    border: Border.all(
-                      color: const Color(0xFFD1DCDC),
-                    ),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-
-                      // IDENTITAS PENGADUAN
-                      Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 21,
-                            backgroundColor:
-                                const Color(0xFFB2D3E1),
-                            child: Icon(
-                              data.icon,
-                              color: biru,
-                              size: 24,
-                            ),
-                          ),
-
-                          const SizedBox(width: 10),
-
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  data.judul,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: biru,
-                                  ),
-                                ),
-
-                                Text(
-                                  data.kategori,
-                                  style: const TextStyle(
-                                    fontSize: 8,
-                                    color: Colors.black54,
-                                  ),
-                                ),
-
-                                Text(
-                                  data.tanggal,
-                                  style: const TextStyle(
-                                    fontSize: 8,
-                                    color: Colors.black87,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: warnaStatus,
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: Text(
-                              data.status,
-                              style: const TextStyle(
-                                fontSize: 8,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const Divider(height: 25),
-
-                      Text(
-                        'Informasi Pengaduan',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: biru,
-                        ),
-                      ),
-
-                      const SizedBox(height: 14),
-
-                      barisInformasi(
-                        'Kategori:',
-                        data.kategori,
-                        biru,
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      barisInformasi(
-                        'Deskripsi:',
-                        data.deskripsi,
-                        biru,
-                      ),
-
-                      const SizedBox(height: 14),
-
-                      Text(
-                        'Foto Bukti:',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: biru,
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      Container(
-                        height: 100,
-                        width: 110,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE1EAEA),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.image_outlined,
-                          color: Color(0xFF65A9C3),
-                          size: 35,
-                        ),
-                      ),
-
-                      const SizedBox(height: 15),
-
-                      barisInformasi(
-                        'Dikirim Oleh:',
-                        data.pengirim,
-                        biru,
-                      ),
-
-                      const Divider(height: 25),
-
-                      Text(
-                        'Tanggapan Terbaru',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: biru,
-                        ),
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      Text(
-                        'Petugas Sapras:',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: biru,
-                        ),
-                      ),
-
-                      const SizedBox(height: 4),
-
-                      Text(
-                        data.tanggapan,
-                        style: const TextStyle(
-                          fontSize: 9,
-                          color: Colors.black87,
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // BARIS INFORMASI DETAIL
-  Widget barisInformasi(
-    String judul,
-    String isi,
-    Color biru,
-  ) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 75,
-          child: Text(
-            judul,
-            style: TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.bold,
-              color: biru,
-            ),
-          ),
-        ),
-
-        Expanded(
-          child: Text(
-            isi,
-            style: const TextStyle(
-              fontSize: 9,
-              color: Colors.black87,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

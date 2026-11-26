@@ -1,6 +1,9 @@
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'pengaduan_terkirim.dart';
+import 'package:image_picker/image_picker.dart';
+
 import 'pengaduan_terkirim.dart';
 
 class BuatPengaduan extends StatefulWidget {
@@ -13,6 +16,9 @@ class BuatPengaduan extends StatefulWidget {
 class _BuatPengaduanState extends State<BuatPengaduan> {
   final lokasiController = TextEditingController();
   final deskripsiController = TextEditingController();
+
+  final ImagePicker picker = ImagePicker();
+  XFile? fotoBukti;
 
   String? kategori;
   DateTime tanggal = DateTime.now();
@@ -27,10 +33,12 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
     super.dispose();
   }
 
+  // FORMAT TANGGAL
   String formatTanggal(DateTime date) {
     return '${date.day}/${date.month}/${date.year}';
   }
 
+  // PILIH TANGGAL
   Future<void> pilihTanggal() async {
     final hasil = await showDatePicker(
       context: context,
@@ -46,30 +54,58 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
     }
   }
 
-  void kirimPengaduan() {
-  if (kategori == null ||
-      lokasiController.text.trim().isEmpty ||
-      deskripsiController.text.trim().isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Lengkapi kategori, lokasi, dan deskripsi dulu ya.'),
-      ),
-    );
-    return;
+  // AMBIL FOTO DARI KAMERA
+  Future<void> ambilFoto() async {
+    try {
+      final XFile? hasil = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 80,
+      );
+
+      if (hasil != null && mounted) {
+        setState(() {
+          fotoBukti = hasil;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal membuka kamera: $e'),
+        ),
+      );
+    }
   }
 
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const PengaduanTerkirim(),
-    ),
-  );
-}
+  // KIRIM PENGADUAN
+  void kirimPengaduan() {
+    if (kategori == null ||
+        lokasiController.text.trim().isEmpty ||
+        deskripsiController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Lengkapi kategori, lokasi, dan deskripsi dulu ya.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const PengaduanTerkirim(),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
+
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -86,15 +122,25 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
           ),
         ),
       ),
+
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Kategori Pengaduan',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+
+              // KATEGORI
+              const Text(
+                'Kategori Pengaduan',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
               const SizedBox(height: 6),
+
               DropdownButtonFormField<String>(
                 value: kategori,
                 isExpanded: true,
@@ -102,45 +148,87 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
                   hintText: 'Pilih kategori',
                   filled: true,
                   fillColor: const Color(0xFFF5F8F9),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(7),
-                    borderSide: const BorderSide(color: Color(0xFFDCE5E8)),
+                    borderSide: const BorderSide(
+                      color: Color(0xFFDCE5E8),
+                    ),
                   ),
                 ),
                 items: const [
-                  DropdownMenuItem(value: 'Fasilitas', child: Text('Fasilitas')),
-                  DropdownMenuItem(value: 'Kesiswaan', child: Text('Kesiswaan')),
-                  DropdownMenuItem(value: 'Kurikulum', child: Text('Kurikulum')),
-                  DropdownMenuItem(value: 'Kebersihan', child: Text('Kebersihan')),
+                  DropdownMenuItem(
+                    value: 'Fasilitas',
+                    child: Text('Fasilitas'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Kesiswaan',
+                    child: Text('Kesiswaan'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Kurikulum',
+                    child: Text('Kurikulum'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Kebersihan',
+                    child: Text('Kebersihan'),
+                  ),
                 ],
-                onChanged: (value) => setState(() => kategori = value),
+                onChanged: (value) {
+                  setState(() {
+                    kategori = value;
+                  });
+                },
               ),
 
               const SizedBox(height: 12),
-              const Text('Lokasi',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+
+              // LOKASI
+              const Text(
+                'Lokasi',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
               const SizedBox(height: 6),
+
               TextField(
                 controller: lokasiController,
                 decoration: InputDecoration(
                   hintText: 'Contoh: Ruang Kelas XI RPL 1',
                   filled: true,
                   fillColor: const Color(0xFFF5F8F9),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(7),
-                    borderSide: const BorderSide(color: Color(0xFFDCE5E8)),
+                    borderSide: const BorderSide(
+                      color: Color(0xFFDCE5E8),
+                    ),
                   ),
                 ),
               ),
 
               const SizedBox(height: 12),
-              const Text('Deskripsi',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+
+              // DESKRIPSI
+              const Text(
+                'Deskripsi',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
               const SizedBox(height: 6),
+
               TextField(
                 controller: deskripsiController,
                 maxLines: 3,
@@ -151,61 +239,139 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
                   contentPadding: const EdgeInsets.all(12),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(7),
-                    borderSide: const BorderSide(color: Color(0xFFDCE5E8)),
+                    borderSide: const BorderSide(
+                      color: Color(0xFFDCE5E8),
+                    ),
                   ),
                 ),
               ),
 
               const SizedBox(height: 12),
-              const Text('Tanggal',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+
+              // TANGGAL
+              const Text(
+                'Tanggal',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
               const SizedBox(height: 6),
+
               InkWell(
                 onTap: pilihTanggal,
                 child: Container(
                   width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 13,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF5F8F9),
-                    border: Border.all(color: const Color(0xFFDCE5E8)),
+                    border: Border.all(
+                      color: const Color(0xFFDCE5E8),
+                    ),
                     borderRadius: BorderRadius.circular(7),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(formatTanggal(tanggal),
-                          style: const TextStyle(fontSize: 12)),
-                      Icon(Icons.calendar_today, size: 16, color: biruMuda),
+                      Text(
+                        formatTanggal(tanggal),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      Icon(
+                        Icons.calendar_today,
+                        size: 16,
+                        color: biruMuda,
+                      ),
                     ],
                   ),
                 ),
               ),
 
               const SizedBox(height: 12),
-              const Text('Foto Bukti',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 6),
-              Container(
-                width: double.infinity,
-                height: 75,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF5F8F9),
-                  border: Border.all(color: const Color(0xFFDCE5E8)),
-                  borderRadius: BorderRadius.circular(7),
+
+              // FOTO BUKTI
+              const Text(
+                'Foto Bukti',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.camera_alt_outlined, color: biruMuda, size: 22),
-                    const SizedBox(height: 4),
-                    Text('Pilih Foto',
-                        style: TextStyle(fontSize: 11, color: biru)),
-                  ],
+              ),
+
+              const SizedBox(height: 6),
+
+              InkWell(
+                onTap: ambilFoto,
+                borderRadius: BorderRadius.circular(7),
+                child: Container(
+                  width: double.infinity,
+                  height: 130,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF5F8F9),
+                    border: Border.all(
+                      color: const Color(0xFFDCE5E8),
+                    ),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: fotoBukti == null
+                      ? Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.camera_alt_outlined,
+                              color: biruMuda,
+                              size: 28,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Ambil Foto',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: biru,
+                              ),
+                            ),
+                          ],
+                        )
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(7),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.file(
+                                File(fotoBukti!.path),
+                                fit: BoxFit.cover,
+                              ),
+                              Positioned(
+                                right: 8,
+                                top: 8,
+                                child: Container(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: IconButton(
+                                    onPressed: ambilFoto,
+                                    icon: Icon(
+                                      Icons.camera_alt,
+                                      color: biru,
+                                    ),
+                                    tooltip: 'Ambil ulang foto',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                 ),
               ),
 
               const SizedBox(height: 14),
+
+              // TOMBOL KIRIM
               SizedBox(
                 width: double.infinity,
                 height: 40,
@@ -219,7 +385,10 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
                   ),
                   child: const Text(
                     'Kirim Pengaduan',
-                    style: TextStyle(color: Colors.white, fontSize: 12),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ),

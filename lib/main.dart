@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'preview_role.dart';
+import 'constants/app_fonts.dart';
 
 void main() {
   runApp(const AspirakuApp());
@@ -12,9 +13,12 @@ class AspirakuApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'ASPIRAKU',
-      home: const PreviewRole(),
-    );
+  debugShowCheckedModeBanner: false,
+  theme: ThemeData(
+    fontFamily: AppFonts.family,
+    scaffoldBackgroundColor: Colors.white,
+  ),
+  home: const PreviewRole(),
+);
   }
 }

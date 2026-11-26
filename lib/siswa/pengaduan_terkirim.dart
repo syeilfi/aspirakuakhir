@@ -1,5 +1,7 @@
 
 import 'package:flutter/material.dart';
+import 'riwayat_pengaduan.dart';
+import 'dashboard_siswa.dart';
 
 class PengaduanTerkirim extends StatelessWidget {
   const PengaduanTerkirim({super.key});
@@ -30,23 +32,30 @@ class PengaduanTerkirim extends StatelessWidget {
                   const Spacer(flex: 2),
 
                   // Gambar centang dibuat langsung dengan kode Flutter.
-                  Image.asset(
-                    'assets/images/centang_berhasil.png',
-                    width: 200,
-                    height: 200,
-                    fit: BoxFit.contain,
-                  ),
+                  // Gambar centang
+SizedBox(
+  width: 220,
+  height: 220,
+  child: Transform.scale(
+    scale: 2.5,
+    child: Image.asset(
+      'assets/images/centang_berhasil.png',
+      fit: BoxFit.contain,
+    ),
+  ),
+),
 
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Pengaduan Berhasil\nTerkirim',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: biru,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+const SizedBox(height: 10),
+
+const Text(
+  'Pengaduan Berhasil\nTerkirim',
+  textAlign: TextAlign.center,
+  style: TextStyle(
+    color: biru,
+    fontSize: 20,
+    fontWeight: FontWeight.bold,
+  ),
+),
 
                   const SizedBox(height: 12),
                   const Text(
@@ -65,9 +74,14 @@ class PengaduanTerkirim extends StatelessWidget {
                     height: 42,
                     child: ElevatedButton(
                       onPressed: () {
-                        Navigator.pop(context);
-                        // Nanti diarahkan ke halaman Riwayat Pengaduan.
-                      },
+  Navigator.pushAndRemoveUntil(
+    context,
+    MaterialPageRoute(
+      builder: (context) => const RiwayatPengaduan(),
+    ),
+    (route) => route.isFirst,
+  );
+},
                       style: ElevatedButton.styleFrom(
                         backgroundColor: biru,
                         shape: RoundedRectangleBorder(
@@ -87,8 +101,14 @@ class PengaduanTerkirim extends StatelessWidget {
                     height: 42,
                     child: OutlinedButton(
                       onPressed: () {
-                        Navigator.popUntil(context, (route) => route.isFirst);
-                      },
+  Navigator.pushAndRemoveUntil(
+    context,
+    MaterialPageRoute(
+      builder: (context) => const DashboardSiswa(),
+    ),
+    (route) => route.isFirst,
+  );
+},
                       style: OutlinedButton.styleFrom(
                         foregroundColor: biru,
                         side: const BorderSide(color: Color(0xFFDCE5E8)),
