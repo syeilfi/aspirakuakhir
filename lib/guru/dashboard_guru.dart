@@ -80,12 +80,13 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
     );
   }
 
-  void _openDaftarTugas() {
+  /// [filter]: 0 = Ditugaskan, 1 = Proses, 2 = Selesai
+  void _openDaftarTugas({int filter = 0}) {
     Navigator.push(
       context,
       MaterialPageRoute(
         settings: const RouteSettings(name: '/petugas/daftar-tugas'),
-        builder: (_) => const DaftarTugas(),
+        builder: (_) => DaftarTugas(filterAwal: filter),
       ),
     );
   }
@@ -219,6 +220,7 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
+            // Menunggu -> Daftar Tugas, filter Ditugaskan
             _statusCard(
               w: cardW,
               h: cardH,
@@ -230,7 +232,9 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
               labelColor: waitText,
               count: '12',
               labelSize: 16,
+              onTap: () => _openDaftarTugas(filter: 0),
             ),
+            // Proses -> Daftar Tugas, filter Proses
             _statusCard(
               w: cardW,
               h: cardH,
@@ -242,7 +246,9 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
               labelColor: procText,
               count: '5',
               labelSize: 16,
+              onTap: () => _openDaftarTugas(filter: 1),
             ),
+            // Selesai -> Daftar Tugas, filter Selesai
             _statusCard(
               w: cardW,
               h: cardH,
@@ -254,6 +260,7 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
               labelColor: doneText,
               count: '6',
               labelSize: 16,
+              onTap: () => _openDaftarTugas(filter: 2),
             ),
           ],
         );
@@ -272,44 +279,49 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
     required Color labelColor,
     required String count,
     required double labelSize,
+    required VoidCallback onTap,
   }) {
-    return Container(
-      width: w,
-      height: h,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: _shadow,
-      ),
-      child: Column(
-        children: [
-          const SizedBox(height: 11),
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
-            child: Icon(icon, size: 20, color: glyphColor),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: labelSize,
-              fontWeight: FontWeight.w700,
-              color: labelColor,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: w,
+        height: h,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: _shadow,
+        ),
+        child: Column(
+          children: [
+            const SizedBox(height: 11),
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+              child: Icon(icon, size: 20, color: glyphColor),
             ),
-          ),
-          const SizedBox(height: 7),
-          Text(
-            count,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: labelColor,
+            const SizedBox(height: 7),
+            Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: labelSize,
+                fontWeight: FontWeight.w700,
+                color: labelColor,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 7),
+            Text(
+              count,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: labelColor,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -328,7 +340,7 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: _openDaftarTugas,
+          onTap: () => _openDaftarTugas(),
           child: Center(
             child: Text(
               'Lihat Daftar Tugas',

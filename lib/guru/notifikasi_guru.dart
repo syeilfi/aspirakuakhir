@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:aspiraku/admin/daftar_guru.dart';
 import 'package:flutter/material.dart';
 
 import 'daftar_tugas.dart';
@@ -32,36 +31,16 @@ class NotifItem {
 }
 
 /// Penyimpanan notifikasi (sementara di memori).
-/// Halaman lain bisa menambah notifikasi, dan halaman notifikasi
-/// otomatis ikut ter-update. Nanti ganti dengan data dari database/API.
+/// Notifikasi guru hanya berisi "Tugas Baru".
+/// Nanti ganti dengan data dari database/API.
 class NotifikasiGuru {
   static final ValueNotifier<List<NotifItem>> items =
       ValueNotifier<List<NotifItem>>(_buatContoh());
 
-  /// Dipanggil saat petugas menyimpan status "Selesai"
-  /// -> muncul di notifikasi (filter "Status") paling atas.
+  /// Dibiarkan agar file lain yang memanggilnya tidak error.
+  /// Notifikasi "Status Selesai" tidak lagi ditampilkan.
   static void tambahStatusSelesai(Pengaduan p) {
-    final selesai = p.copyWith(status: StatusPengaduan.selesai);
-
-    final daftar = List<NotifItem>.from(items.value);
-    // hindari dobel untuk pengaduan yang sama
-    daftar.removeWhere((e) =>
-        e.jenis == JenisNotif.status &&
-        e.pengaduan.judul == p.judul &&
-        e.pengaduan.tanggal == p.tanggal &&
-        e.pengaduan.pengirim == p.pengirim);
-
-    daftar.insert(
-      0,
-      NotifItem(
-        judul: 'Status Selesai',
-        pesan: 'Pengaduan telah diselesaikan\n${p.judul}',
-        waktu: _fmtWaktu(DateTime.now()),
-        jenis: JenisNotif.status,
-        pengaduan: selesai,
-      ),
-    );
-    items.value = daftar;
+    // sengaja kosong
   }
 
   // ---------- data contoh ----------
@@ -86,9 +65,10 @@ class NotifikasiGuru {
       'Kursi rusak, sandaran patah\nsehingga tidak nyaman untuk\ndiduduki',
       'Kipas rusak mulai 2 hari yang lalu.\nMohon segera diperbarui karena\nsangat panas saat pembelajaran',
     ];
+    // Jurusan: Tkj, Rpl, Metro, Elin
     const kelas = [
-      'XII-Rpl B', 'X-Tkj A', 'XII-Metro A', 'XI-Akl 1',
-      'XI-Tkr 2', 'X-Mm 1', 'XII-Tkj C', 'XI-Rpl A',
+      'XII-Rpl B', 'X-Tkj A', 'XII-Metro A', 'XI-Elin A',
+      'XI-Tkj C', 'X-Rpl A', 'X-Metro B', 'XII-Elin B',
     ];
     const pengirim = [
       'Galang Atmaja', 'Adinda Azahra', 'Rizky Pratama', 'Nabila Putri',
@@ -98,12 +78,12 @@ class NotifikasiGuru {
     final dasar = DateTime(2026, 10, 7, 12, 30);
     final hasil = <NotifItem>[];
 
-    for (int i = 0; i < 26; i++) {
+    for (int i = 0; i < 14; i++) {
       final b = i % 3;
       final namaBarang = '${barang[b]} Kelas ${kelas[(i * 3) % kelas.length]}';
-      final siswa = i == 0 ? 'Galang Atmaja' : pengirim[(i * 5) % pengirim.length];
+      final siswa =
+          i == 0 ? 'Galang Atmaja' : pengirim[(i * 5) % pengirim.length];
       final waktu = dasar.subtract(Duration(hours: i * 11 + (i * 7) % 5));
-      final tugasBaru = i % 2 == 0;
 
       final pengaduan = Pengaduan(
         namaBarang: namaBarang,
@@ -111,21 +91,17 @@ class NotifikasiGuru {
         kategori: 'Fasilitas',
         tanggal: _fmtTanggal(waktu.subtract(const Duration(days: 1))),
         jenis: jenis[b],
-        status: tugasBaru
-            ? StatusPengaduan.ditugaskan
-            : StatusPengaduan.selesai,
+        status: StatusPengaduan.ditugaskan,
         deskripsi: deskripsi[b],
         pengirim: siswa,
       );
 
       hasil.add(
         NotifItem(
-          judul: tugasBaru ? 'Tugas Baru' : 'Status Selesai',
-          pesan: tugasBaru
-              ? 'Anda ditugaskan untuk menangani pengaduan\n$siswa'
-              : 'Pengaduan telah diselesaikan\n${pengaduan.judul}',
+          judul: 'Tugas Baru',
+          pesan: 'Anda ditugaskan untuk menangani pengaduan\n$siswa',
           waktu: _fmtWaktu(waktu),
-          jenis: tugasBaru ? JenisNotif.tugasBaru : JenisNotif.status,
+          jenis: JenisNotif.tugasBaru,
           pengaduan: pengaduan,
         ),
       );
@@ -155,17 +131,10 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
 
   static const Color chipActiveBg = Color(0xFF5B86B5);
   static const Color chipActiveBorder = Color(0xFF3368A0);
-  static const Color chipInactiveBg = Color(0xFFF1F8F7);
-  static const Color chipInactiveBorder = Color(0xFFD3E8E4);
-  static const Color chipInactiveText = Color(0xFFBFDFD9);
 
   static const Color cardBg = Color(0xFFF3F8F8);
   static const Color cardBorder = Color(0xFFBCCFCF);
   static const Color iconCircle = Color(0xFFB0CFDF);
-
-  int _selectedFilter = 0;
-  static const _filters = ['Semua', 'Tugas Baru', 'Status'];
-  static const _filterWidths = [67.0, 118.0, 68.0];
 
   // Pagination
   static const int _perPage = 6;
@@ -187,16 +156,11 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
     if (mounted) setState(() {});
   }
 
+  /// Hanya notifikasi Tugas Baru
   List<NotifItem> get _filtered {
-    final semua = NotifikasiGuru.items.value;
-    switch (_selectedFilter) {
-      case 1:
-        return semua.where((e) => e.jenis == JenisNotif.tugasBaru).toList();
-      case 2:
-        return semua.where((e) => e.jenis == JenisNotif.status).toList();
-      default:
-        return semua;
-    }
+    return NotifikasiGuru.items.value
+        .where((e) => e.jenis == JenisNotif.tugasBaru)
+        .toList();
   }
 
   void _bukaDetail(NotifItem item) {
@@ -236,74 +200,26 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
               ),
             ),
             const SizedBox(height: 20),
-            _buildFilters(),
-            const SizedBox(height: 20),
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 33),
-                itemCount: pageItems.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
-                itemBuilder: (_, i) => _buildItem(pageItems[i]),
-              ),
+              child: pageItems.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'Belum ada notifikasi',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 33),
+                      itemCount: pageItems.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      itemBuilder: (_, i) => _buildItem(pageItems[i]),
+                    ),
             ),
             _buildPagination(totalPages),
           ],
         ),
       ),
       bottomNavigationBar: _buildBottomNav(),
-    );
-  }
-
-  // ================= FILTER CHIPS =================
-  Widget _buildFilters() {
-    const gaps = [22.0, 19.0, 0.0];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.only(left: 36, right: 20),
-      child: Row(
-        children: List.generate(_filters.length, (i) {
-          final active = i == _selectedFilter;
-          return Padding(
-            padding: EdgeInsets.only(right: gaps[i]),
-            child: GestureDetector(
-              onTap: () => setState(() {
-                _selectedFilter = i;
-                _page = 1; // kembali ke halaman pertama saat filter diganti
-              }),
-              child: Container(
-                width: _filterWidths[i],
-                height: 21,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: active ? chipActiveBg : chipInactiveBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: active ? chipActiveBorder : chipInactiveBorder,
-                    width: 1,
-                  ),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.2),
-                            blurRadius: 3,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Text(
-                  _filters[i],
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: active ? Colors.white : chipInactiveText,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
     );
   }
 
@@ -492,7 +408,7 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
               context,
               MaterialPageRoute(
                 settings: const RouteSettings(name: '/petugas/daftar-tugas'),
-                builder: (_) => const DaftarGuru(),
+                builder: (_) => const DaftarTugas(),
               ),
             );
           }),

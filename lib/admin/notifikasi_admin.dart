@@ -1,7 +1,7 @@
-
 import 'package:flutter/material.dart';
 import 'daftar_pengaduan.dart';
 import 'detail_penugasan_admin.dart';
+import 'detail_laporan_admin.dart';
 import 'profil_admin.dart';
 import 'dashboard_admin.dart';
 import 'widgets/bottom_nav_admin.dart';
@@ -32,23 +32,35 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     },
     {
       'judul': 'Pengaduan Diproses',
-      'deskripsi': 'Lampu kelas XI TKJ A',
+      'deskripsi': 'Bully Kelas X-Tkj B',
       'tanggal': '19 November 2026',
       'waktu': '08.15 WIB',
       'status': 'Diproses',
       'jenis': 'Status',
       'icon': Icons.assignment_turned_in_outlined,
       'baru': false,
+      'pengaduan': {
+        'judul': 'Bully Kelas X-Tkj B',
+        'kategori': 'Kesiswaan',
+        'tanggal': '07 Oct 2026',
+        'status': 'Proses',
+      },
     },
     {
       'judul': 'Pengaduan Selesai',
-      'deskripsi': 'Buku perpustakaan rusak',
+      'deskripsi': 'Kursi Kelas XII-Rpl B Rusak',
       'tanggal': '18 November 2026',
       'waktu': '13.20 WIB',
       'status': 'Selesai',
       'jenis': 'Status',
       'icon': Icons.check_box_outlined,
       'baru': false,
+      'pengaduan': {
+        'judul': 'Kursi Kelas XII-Rpl B Rusak',
+        'kategori': 'Fasilitas',
+        'tanggal': '12 Sep 2026',
+        'status': 'Selesai',
+      },
     },
   ];
 
@@ -276,10 +288,12 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
             ),
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Halaman detail informasi pengaduan akan dibuat berikutnya',
+          // Diproses / Selesai -> halaman Detail Pengaduan
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => DetailLaporanAdmin(
+                data: data['pengaduan'] as Map<String, dynamic>,
               ),
             ),
           );
@@ -385,4 +399,3 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     );
   }
 }
-

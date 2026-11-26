@@ -7,8 +7,11 @@ import 'notifikasi_guru.dart';
 import 'profil_guru.dart';
 
 /// Halaman Daftar Tugas Pengaduan (Petugas)
+/// [filterAwal]: 0 = Ditugaskan, 1 = Proses, 2 = Selesai
 class DaftarTugas extends StatefulWidget {
-  const DaftarTugas({super.key});
+  final int filterAwal;
+
+  const DaftarTugas({super.key, this.filterAwal = 0});
 
   @override
   State<DaftarTugas> createState() => _PetugasDaftarTugasPageState();
@@ -34,7 +37,7 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   static const Color badgeBorder = Color(0xFF4F7DAF);
   static const Color badgeText = Color(0xFF2F5F9E);
 
-  int _selectedFilter = 0;
+  late int _selectedFilter;
   static const _filters = ['Ditugaskan', 'Proses', 'Selesai'];
   static const _filterStatus = [
     StatusPengaduan.ditugaskan,
@@ -43,83 +46,67 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   ];
   static const _filterWidths = [82.0, 90.0, 88.0];
 
+  // Pagination
+  static const int _perPage = 6;
+  int _page = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedFilter = widget.filterAwal;
+  }
+
   // Data contoh (ganti dengan data dari database/API)
-  static const List<Pengaduan> _items = [
-    Pengaduan(
-      namaBarang: 'Meja Kelas XII-Rpl B',
-      kondisi: 'Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '12 Sep 2026',
-      jenis: JenisBarang.meja,
-      status: StatusPengaduan.ditugaskan,
-      deskripsi: 'Meja dikelas XII Rpl B rusak\n'
-          'bagian kaki goyang dan tidak\n'
-          'stabil saat dipakai belajar',
-      pengirim: 'Adinda Azahra',
-    ),
-    Pengaduan(
-      namaBarang: 'Kursi Kelas X-Tkj A',
-      kondisi: 'Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '12 Okt 2026',
-      jenis: JenisBarang.kursi,
-      status: StatusPengaduan.ditugaskan,
-      deskripsi: 'Kursi dikelas X Tkj A rusak\n'
-          'sandaran patah sehingga tidak\n'
-          'nyaman untuk diduduki',
-      pengirim: 'Adinda Azahra',
-    ),
-    Pengaduan(
-      namaBarang: 'Kipas Kelas XII-Metro A',
-      kondisi: 'Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '12 Okt 2026',
-      jenis: JenisBarang.kipas,
-      status: StatusPengaduan.ditugaskan,
-      deskripsi: 'Kipas dikelas XII Metro A rusak\n'
-          'mulai 2 hari yang lalu. Mohon segera\n'
-          'diperbarui karena sangat panas\n'
-          'saat pembelajaran',
-      pengirim: 'Adinda Azahra',
-    ),
-    Pengaduan(
-      namaBarang: 'Kipas Kelas XII-Metro A',
-      kondisi: 'Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '12 Sep 2026',
-      jenis: JenisBarang.kipas,
-      status: StatusPengaduan.ditugaskan,
-      deskripsi: 'Kipas dikelas XII Metro A rusak\n'
-          'mulai 2 hari yang lalu. Mohon segera\n'
-          'diperbarui karena sangat panas\n'
-          'saat pembelajaran',
-      pengirim: 'Adinda Azahra',
-    ),
-    Pengaduan(
-      namaBarang: 'Meja Kelas XII-Rpl B',
-      kondisi: 'Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '12 Sep 2026',
-      jenis: JenisBarang.meja,
-      status: StatusPengaduan.ditugaskan,
-      deskripsi: 'Meja dikelas XII Rpl B rusak\n'
-          'bagian kaki goyang dan tidak\n'
-          'stabil saat dipakai belajar',
-      pengirim: 'Adinda Azahra',
-    ),
-    Pengaduan(
-      namaBarang: 'Kursi Kelas X-Tkj A',
-      kondisi: 'Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '12 Okt 2026',
-      jenis: JenisBarang.kursi,
-      status: StatusPengaduan.ditugaskan,
-      deskripsi: 'Kursi dikelas X Tkj A rusak\n'
-          'sandaran patah sehingga tidak\n'
-          'nyaman untuk diduduki',
-      pengirim: 'Adinda Azahra',
-    ),
-  ];
+  static final List<Pengaduan> _items = _buatData();
+
+  static List<Pengaduan> _buatData() {
+    const barang = ['Meja', 'Kursi', 'Kipas'];
+    const jenis = [JenisBarang.meja, JenisBarang.kursi, JenisBarang.kipas];
+    const deskripsi = [
+      'Meja rusak, bagian kaki goyang\ndan tidak stabil saat dipakai\nbelajar',
+      'Kursi rusak, sandaran patah\nsehingga tidak nyaman untuk\ndiduduki',
+      'Kipas rusak mulai 2 hari yang lalu.\nMohon segera diperbarui karena\nsangat panas saat pembelajaran',
+    ];
+    // Jurusan: Tkj, Rpl, Metro, Elin
+    const kelas = [
+      'XII-Rpl B', 'X-Tkj A', 'XII-Metro A', 'XI-Elin A',
+      'XI-Tkj C', 'X-Rpl A', 'X-Metro B', 'XII-Elin B',
+    ];
+    const tanggal = [
+      '12 Sep 2026', '25 Sep 2026', '07 Okt 2026', '12 Okt 2026',
+    ];
+    const pengirim = [
+      'Adinda Azahra', 'Galang Atmaja', 'Rizky Pratama', 'Nabila Putri',
+    ];
+    const statusList = [
+      StatusPengaduan.ditugaskan,
+      StatusPengaduan.proses,
+      StatusPengaduan.selesai,
+    ];
+    // jumlah data tiap status: Ditugaskan, Proses, Selesai
+    const jumlah = [8, 7, 13];
+
+    final hasil = <Pengaduan>[];
+    for (int s = 0; s < statusList.length; s++) {
+      for (int i = 0; i < jumlah[s]; i++) {
+        final b = (i + s) % 3;
+        hasil.add(
+          Pengaduan(
+            namaBarang:
+                '${barang[b]} Kelas ${kelas[(i * 3 + s) % kelas.length]}',
+            kondisi: 'Rusak',
+            kategori: 'Fasilitas',
+            tanggal: tanggal[(i + s) % tanggal.length],
+            jenis: jenis[b],
+            status: statusList[s],
+            deskripsi: deskripsi[b],
+            pengirim: pengirim[(i + s) % pengirim.length],
+          ),
+        );
+      }
+    }
+    return hasil;
+  }
 
   List<Pengaduan> get _filtered =>
       _items.where((e) => e.status == _filterStatus[_selectedFilter]).toList();
@@ -134,6 +121,12 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   @override
   Widget build(BuildContext context) {
     final list = _filtered;
+    final totalPages = math.max(1, (list.length / _perPage).ceil());
+    if (_page > totalPages) _page = totalPages;
+    final start = (_page - 1) * _perPage;
+    final pageItems =
+        list.sublist(start, math.min(list.length, start + _perPage));
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -156,13 +149,21 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
             _buildFilters(),
             const SizedBox(height: 35),
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 31),
-                itemCount: list.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 6),
-                itemBuilder: (_, i) => _buildItem(list[i]),
-              ),
+              child: pageItems.isEmpty
+                  ? const Center(
+                      child: Text(
+                        'Belum ada tugas',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 31),
+                      itemCount: pageItems.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      itemBuilder: (_, i) => _buildItem(pageItems[i]),
+                    ),
             ),
+            _buildPagination(totalPages),
           ],
         ),
       ),
@@ -180,7 +181,10 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
           return Padding(
             padding: const EdgeInsets.only(right: 15),
             child: GestureDetector(
-              onTap: () => setState(() => _selectedFilter = i),
+              onTap: () => setState(() {
+                _selectedFilter = i;
+                _page = 1; // kembali ke halaman pertama saat filter diganti
+              }),
               child: Container(
                 width: _filterWidths[i],
                 height: 21,
@@ -314,6 +318,88 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
     );
   }
 
+  // ================= PAGINATION =================
+  Widget _buildPagination(int totalPages) {
+    if (totalPages <= 1) return const SizedBox.shrink();
+
+    // tampilkan maksimal 5 nomor halaman
+    final first = (_page - 2).clamp(1, math.max(1, totalPages - 4)).toInt();
+    final last = math.min(totalPages, first + 4);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 12),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          _arrowButton(
+            Icons.chevron_left,
+            enabled: _page > 1,
+            onTap: () => setState(() => _page--),
+          ),
+          for (int p = first; p <= last; p++) _pageButton(p),
+          _arrowButton(
+            Icons.chevron_right,
+            enabled: _page < totalPages,
+            onTap: () => setState(() => _page++),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pageButton(int p) {
+    final active = p == _page;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => _page = p),
+      child: Container(
+        constraints: const BoxConstraints(minWidth: 26),
+        height: 26,
+        margin: const EdgeInsets.symmetric(horizontal: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? chipActiveBg : cardBg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: active ? chipActiveBorder : cardBorder,
+            width: 1,
+          ),
+        ),
+        child: Text(
+          '$p',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: active ? Colors.white : chipActiveBg,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _arrowButton(
+    IconData icon, {
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? onTap : null,
+      child: Container(
+        width: 26,
+        height: 26,
+        margin: const EdgeInsets.symmetric(horizontal: 3),
+        alignment: Alignment.center,
+        child: Icon(
+          icon,
+          size: 22,
+          color: enabled ? const Color(0xFF555555) : const Color(0xFFCCD6D6),
+        ),
+      ),
+    );
+  }
+
   // ================= BOTTOM NAV =================
   Widget _buildBottomNav() {
     return Container(
@@ -340,9 +426,9 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
-        settings: const RouteSettings(name: '/petugas/notifikasi'),
-        builder: (_) => const PetugasNotifikasiPage(),
-      ),
+                settings: const RouteSettings(name: '/petugas/notifikasi'),
+                builder: (_) => const PetugasNotifikasiPage(),
+              ),
             );
           }),
           _navItem(Icons.account_circle, 32, navInactive, () {
