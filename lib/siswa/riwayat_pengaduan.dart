@@ -1,14 +1,11 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'profil_siswa.dart';
 import 'detail_pengaduan.dart';
 import 'widgets/bottom_nav_siswa.dart';
 import '../constants/app_colors.dart';
-
-// ==================================
-// HALAMAN RIWAYAT PENGADUAN
-// ==================================
 
 class RiwayatPengaduan extends StatefulWidget {
   final String filterAwal;
@@ -19,98 +16,193 @@ class RiwayatPengaduan extends StatefulWidget {
   });
 
   @override
-  State<RiwayatPengaduan> createState() =>
-      _RiwayatPengaduanState();
+  State<RiwayatPengaduan> createState() => _RiwayatPengaduanState();
 }
 
-class _RiwayatPengaduanState
-    extends State<RiwayatPengaduan> {
-
+class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
   int selectedIndex = 1;
   late String filterAktif;
 
   final Color biru = AppColors.biruTua;
+  final supabase = Supabase.instance.client;
+
+  List<DataPengaduan> daftarPengaduan = [];
+
+  bool sedangMemuat = true;
+  String? pesanError;
 
   @override
   void initState() {
     super.initState();
     filterAktif = widget.filterAwal;
+    ambilPengaduan();
   }
 
-  // ==================================
-  // DATA CONTOH PENGADUAN
-  // ==================================
+  // MENGAMBIL DATA PENGADUAN SISWA LOGIN
+  Future<void> ambilPengaduan() async {
+    setState(() {
+      sedangMemuat = true;
+      pesanError = null;
+    });
 
-  final List<DataPengaduan> daftarPengaduan = [
-    const DataPengaduan(
-      judul: 'Kipas Kelas XII-Tkj B Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '25 Sep 2026',
-      status: 'Proses',
-      icon: Icons.air,
-      deskripsi: 'Kipas kelas tidak berfungsi dengan baik.',
-      pengirim: 'Silpi Pipi',
-      tanggapan: 'Pengaduan sedang ditangani petugas.',
-      foto: '',
-    ),
+    try {
+      final user = supabase.auth.currentUser;
 
-    const DataPengaduan(
-      judul: 'Kursi Kelas XII-Rpl B Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '12 Sep 2026',
-      status: 'Proses',
-      icon: Icons.chair_alt,
-      deskripsi: 'Kursi kelas mengalami kerusakan.',
-      pengirim: 'Silpi Pipi',
-      tanggapan: 'Petugas sedang memeriksa kondisi kursi.',
-      foto: '',
-    ),
+      if (user == null) {
+        throw Exception('Silakan login terlebih dahulu.');
+      }
 
-    const DataPengaduan(
-      judul: 'Lampu Kelas XII-Elin A Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '25 Sep 2026',
-      status: 'Selesai',
-      icon: Icons.lightbulb,
-      deskripsi:
-          'Lampu di kelas XII Elin B rusak mulai 2 hari yang lalu. Mohon segera diperbaiki karena minim pencahayaan saat pembelajaran.',
-      pengirim: 'Adinda Azahrah',
-      tanggapan:
-          'Lampu sudah diperbaiki, bisa digunakan kembali semoga nyaman.',
-      foto: '',
-    ),
+      // Mencari akun yang sedang login
+      final dataAkun = await supabase
+          .from('akun')
+          .select('id_akun')
+          .eq('auth_user_id', user.id)
+          .single();
 
-    const DataPengaduan(
-      judul: 'Meja Kelas Xl-Metro B Rusak',
-      kategori: 'Fasilitas',
-      tanggal: '07 Oct 2026',
-      status: 'Menunggu',
-      icon: Icons.table_restaurant,
-      deskripsi: 'Meja kelas mengalami kerusakan.',
-      pengirim: 'Silpi Pipi',
-      tanggapan: 'Belum ada tanggapan dari petugas.',
-      foto: '',
-    ),
-  ];
+      final idAkun = dataAkun['id_akun'];
 
-  // ==================================
+      // Mencari data siswa
+      final dataSiswa = await supabase
+          .from('siswa')
+          .select('id_siswa')
+          .eq('id_akun', idAkun)
+          .single();
+
+      final idSiswa = dataSiswa['id_siswa'];
+
+      // Mengambil pengaduan milik siswa tersebut
+      final hasil = await supabase
+          .from('pengaduan')
+          .select('''
+            id_pengaduan,
+            judul,
+            tanggal_pengaduan,
+            status_saat_ini,
+            lokasi,
+            deskripsi,
+            foto_bukti,
+            kategori (
+              nama_kategori
+            ),
+            siswa (
+              nama_siswa
+            )
+          ''')
+          .eq('id_siswa', idSiswa)
+          .order('created_at', ascending: false);
+
+      final List<DataPengaduan> dataBaru = [];
+
+      for (final item in hasil) {
+        final kategoriData = item['kategori'];
+        final siswaData = item['siswa'];
+
+        final String kategori =
+            kategoriData is Map
+                ? kategoriData['nama_kategori']?.toString() ?? 'Umum'
+                : 'Umum';
+
+        final String namaPengirim =
+            siswaData is Map
+                ? siswaData['nama_siswa']?.toString() ?? 'Siswa'
+                : 'Siswa';
+
+        final String status =
+            item['status_saat_ini']?.toString() ?? 'Menunggu';
+
+        dataBaru.add(
+          DataPengaduan(
+            judul: item['judul']?.toString() ?? '-',
+            kategori: kategori,
+            tanggal: formatTanggal(
+              item['tanggal_pengaduan']?.toString() ?? '',
+            ),
+            status: status,
+            icon: ikonKategori(kategori),
+            deskripsi: item['deskripsi']?.toString() ?? '-',
+            pengirim: namaPengirim,
+            tanggapan: 'Belum ada tanggapan dari petugas.',
+            foto: item['foto_bukti']?.toString() ?? '',
+          ),
+        );
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        daftarPengaduan = dataBaru;
+        sedangMemuat = false;
+      });
+    } catch (e) {
+      debugPrint('Gagal mengambil pengaduan: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+        pesanError = e.toString();
+      });
+    }
+  }
+
+  // FORMAT TANGGAL
+  String formatTanggal(String tanggal) {
+    if (tanggal.isEmpty) return '-';
+
+    final parsed = DateTime.tryParse(tanggal);
+
+    if (parsed == null) return tanggal;
+
+    const bulan = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+
+    return '${parsed.day} ${bulan[parsed.month - 1]} ${parsed.year}';
+  }
+
+  // IKON BERDASARKAN KATEGORI
+  IconData ikonKategori(String kategori) {
+    final nama = kategori.toLowerCase();
+
+    if (nama.contains('fasilitas')) {
+      return Icons.chair_alt;
+    } else if (nama.contains('kebersihan')) {
+      return Icons.cleaning_services;
+    } else if (nama.contains('keamanan')) {
+      return Icons.security;
+    } else if (nama.contains('bully') ||
+        nama.contains('perundungan')) {
+      return Icons.report_problem;
+    } else if (nama.contains('pembelajaran')) {
+      return Icons.school;
+    }
+
+    return Icons.report_problem_outlined;
+  }
+
   // WARNA STATUS
-  // ==================================
-
   Color warnaStatus(String status) {
     if (status == 'Selesai') {
       return const Color(0xFF4DDB5B);
     } else if (status == 'Proses') {
       return const Color(0xFFE9B94E);
-    } else {
-      return const Color(0xFF8ABDD1);
     }
+
+    return const Color(0xFF8ABDD1);
   }
 
-  // ==================================
-  // FILTER DATA PENGADUAN
-  // ==================================
-
+  // FILTER DATA
   List<DataPengaduan> get daftarFilter {
     if (filterAktif == 'Semua') {
       return daftarPengaduan;
@@ -125,17 +217,13 @@ class _RiwayatPengaduanState
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-
             // HEADER
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                14, 18, 14, 18,
-              ),
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
               child: Row(
                 children: [
                   IconButton(
@@ -145,7 +233,6 @@ class _RiwayatPengaduanState
                       color: biru,
                     ),
                   ),
-
                   Text(
                     'Riwayat Pengaduan',
                     style: TextStyle(
@@ -161,9 +248,7 @@ class _RiwayatPengaduanState
             // FILTER STATUS
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Row(
                 children: [
                   filterButton('Semua'),
@@ -177,48 +262,89 @@ class _RiwayatPengaduanState
             const SizedBox(height: 16),
 
             // DAFTAR PENGADUAN
-            Expanded( // code ini itu buat kalau nanti data nya kosong muncul belum ada pengaduan tapi kalau ada data langsung di tampilkan listview.builder
-  child: daftarFilter.isEmpty
-      ? Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.inbox_outlined,
-                size: 65,
-                color: AppColors.biruMuda,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Belum ada pengaduan',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.biruTua,
-                ),
-              ),
-              const SizedBox(height: 5),
-              const Text(
-                'Pengaduan dengan status ini belum tersedia.',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.black54,
-                ),
-              ),
-            ],
-          ),
-        )
-      : ListView.builder(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-          ),
-          itemCount: daftarFilter.length,
-          itemBuilder: (context, index) {
-            final data = daftarFilter[index];
-            return kartuPengaduan(data);
-          },
-        ),
-),
+            Expanded(
+              child: sedangMemuat
+                  ? const Center(
+                      child: CircularProgressIndicator(),
+                    )
+                  : pesanError != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  size: 50,
+                                  color: Colors.red,
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'Gagal memuat pengaduan',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  pesanError!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton(
+                                  onPressed: ambilPengaduan,
+                                  child: const Text('Coba Lagi'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : daftarFilter.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.inbox_outlined,
+                                    size: 65,
+                                    color: AppColors.biruMuda,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Belum ada pengaduan',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.biruTua,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  const Text(
+                                    'Pengaduan dengan status ini belum tersedia.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: ambilPengaduan,
+                              child: ListView.builder(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                itemCount: daftarFilter.length,
+                                itemBuilder: (context, index) {
+                                  final data = daftarFilter[index];
+                                  return kartuPengaduan(data);
+                                },
+                              ),
+                            ),
+            ),
           ],
         ),
       ),
@@ -242,12 +368,9 @@ class _RiwayatPengaduanState
     );
   }
 
-  // ==================================
   // TOMBOL FILTER
-  // ==================================
-
   Widget filterButton(String nama) {
-    bool aktif = filterAktif == nama;
+    final bool aktif = filterAktif == nama;
 
     return GestureDetector(
       onTap: () {
@@ -255,7 +378,6 @@ class _RiwayatPengaduanState
           filterAktif = nama;
         });
       },
-
       child: Container(
         margin: const EdgeInsets.only(right: 7),
         padding: const EdgeInsets.symmetric(
@@ -263,19 +385,14 @@ class _RiwayatPengaduanState
           vertical: 6,
         ),
         decoration: BoxDecoration(
-          color: aktif
-              ? AppColors.biruMuda
-              : Colors.white,
-
+          color: aktif ? AppColors.biruMuda : Colors.white,
           border: Border.all(
             color: aktif
                 ? AppColors.biruMuda
                 : const Color(0xFFD4DEDF),
           ),
-
           borderRadius: BorderRadius.circular(20),
         ),
-
         child: Text(
           nama,
           style: TextStyle(
@@ -288,10 +405,7 @@ class _RiwayatPengaduanState
     );
   }
 
-  // ==================================
   // KARTU PENGADUAN
-  // ==================================
-
   Widget kartuPengaduan(DataPengaduan data) {
     return GestureDetector(
       onTap: () {
@@ -304,11 +418,9 @@ class _RiwayatPengaduanState
           ),
         );
       },
-
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(9),
-
         decoration: BoxDecoration(
           color: const Color(0xFFF3F8F8),
           border: Border.all(
@@ -316,10 +428,8 @@ class _RiwayatPengaduanState
           ),
           borderRadius: BorderRadius.circular(9),
         ),
-
         child: Row(
           children: [
-
             // IKON KATEGORI
             CircleAvatar(
               radius: 20,
@@ -338,7 +448,6 @@ class _RiwayatPengaduanState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-
                   Text(
                     data.judul,
                     style: TextStyle(
@@ -347,9 +456,7 @@ class _RiwayatPengaduanState
                       color: biru,
                     ),
                   ),
-
                   const SizedBox(height: 3),
-
                   Text(
                     data.kategori,
                     style: const TextStyle(
@@ -357,7 +464,6 @@ class _RiwayatPengaduanState
                       color: Colors.black87,
                     ),
                   ),
-
                   Text(
                     data.tanggal,
                     style: const TextStyle(
@@ -372,18 +478,15 @@ class _RiwayatPengaduanState
             // STATUS PENGADUAN
             Column(
               children: [
-
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 4,
                   ),
-
                   decoration: BoxDecoration(
                     color: warnaStatus(data.status),
                     borderRadius: BorderRadius.circular(15),
                   ),
-
                   child: Text(
                     data.status,
                     style: const TextStyle(
@@ -393,9 +496,7 @@ class _RiwayatPengaduanState
                     ),
                   ),
                 ),
-
                 const SizedBox(height: 5),
-
                 const Icon(
                   Icons.chevron_right,
                   color: Color(0xFF35699F),

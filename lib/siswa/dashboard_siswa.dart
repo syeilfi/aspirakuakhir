@@ -1,12 +1,13 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'notifikasi_siswa.dart';
 import 'buat_pengaduan.dart';
 import 'riwayat_pengaduan.dart';
 import 'profil_siswa.dart';
 import 'widgets/bottom_nav_siswa.dart';
 import '../constants/app_colors.dart';
-import '../constants/app_fonts.dart';
 
 class DashboardSiswa extends StatefulWidget {
   const DashboardSiswa({super.key});
@@ -21,28 +22,139 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   final Color biru = AppColors.biruTua;
   final Color biruMuda = AppColors.biruMuda;
 
-  // NAVIGASI BOTTOM NAV
-  void pilihMenu(int index) {
-  if (index == 1) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const RiwayatPengaduan(),
-      ),
-    );
-  } else if (index == 2) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const ProfilSiswa(),
-      ),
-    );
+  final supabase = Supabase.instance.client;
+
+  String namaSiswa = 'Siswa';
+
+  int jumlahMenunggu = 0;
+  int jumlahProses = 0;
+  int jumlahSelesai = 0;
+
+  bool sedangMemuatNama = true;
+  bool sedangMemuatStatus = true;
+
+  @override
+  void initState() {
+    super.initState();
+    ambilDataDashboard();
   }
-}
+
+  // MENGAMBIL NAMA DAN JUMLAH PENGADUAN DARI SUPABASE
+  Future<void> ambilDataDashboard() async {
+    try {
+      if (mounted) {
+        setState(() {
+          sedangMemuatNama = true;
+          sedangMemuatStatus = true;
+        });
+      }
+
+      final user = supabase.auth.currentUser;
+
+      if (user == null) {
+        throw Exception('Pengguna belum login.');
+      }
+
+      // MENGAMBIL DATA AKUN
+      final dataAkun = await supabase
+          .from('akun')
+          .select('id_akun')
+          .eq('auth_user_id', user.id)
+          .single();
+
+      final idAkun = dataAkun['id_akun'];
+
+      // MENGAMBIL DATA SISWA
+      final dataSiswa = await supabase
+          .from('siswa')
+          .select('id_siswa, nama_siswa')
+          .eq('id_akun', idAkun)
+          .single();
+
+      final idSiswa = dataSiswa['id_siswa'];
+
+      final nama = dataSiswa['nama_siswa']?.toString() ?? 'Siswa';
+
+      // MENGAMBIL SEMUA PENGADUAN MILIK SISWA
+      final dataPengaduan = await supabase
+          .from('pengaduan')
+          .select('id_pengaduan, status_saat_ini')
+          .eq('id_siswa', idSiswa);
+
+      // MENGHITUNG JUMLAH BERDASARKAN STATUS
+      int menunggu = 0;
+      int proses = 0;
+      int selesai = 0;
+
+      for (final pengaduan in dataPengaduan) {
+        final status = pengaduan['status_saat_ini']
+            ?.toString()
+            .trim()
+            .toLowerCase();
+
+        if (status == 'menunggu') {
+          menunggu++;
+        } else if (status == 'proses' || status == 'diproses') {
+          proses++;
+        } else if (status == 'selesai') {
+          selesai++;
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        namaSiswa = nama;
+
+        jumlahMenunggu = menunggu;
+        jumlahProses = proses;
+        jumlahSelesai = selesai;
+
+        sedangMemuatNama = false;
+        sedangMemuatStatus = false;
+      });
+
+      debugPrint('Jumlah Menunggu: $jumlahMenunggu');
+      debugPrint('Jumlah Proses: $jumlahProses');
+      debugPrint('Jumlah Selesai: $jumlahSelesai');
+    } catch (e) {
+      debugPrint('Gagal mengambil data dashboard: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuatNama = false;
+        sedangMemuatStatus = false;
+      });
+    }
+  }
+
+  // NAVIGASI BOTTOM NAV
+  Future<void> pilihMenu(int index) async {
+    if (index == 1) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const RiwayatPengaduan(),
+        ),
+      );
+
+      ambilDataDashboard();
+    } else if (index == 2) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const ProfilSiswa(),
+        ),
+      );
+
+      ambilDataDashboard();
+    }
+  }
 
   // MEMBUKA RIWAYAT SESUAI STATUS
-  void bukaRiwayat(String status) {
-    Navigator.push(
+  Future<void> bukaRiwayat(String status) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => RiwayatPengaduan(
@@ -50,6 +162,32 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
         ),
       ),
     );
+
+    ambilDataDashboard();
+  }
+
+  // MEMBUKA HALAMAN BUAT PENGADUAN
+  Future<void> bukaBuatPengaduan() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const BuatPengaduan(),
+      ),
+    );
+
+    ambilDataDashboard();
+  }
+
+  // MEMBUKA NOTIFIKASI
+  Future<void> bukaNotifikasi() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const NotifikasiSiswa(),
+      ),
+    );
+
+    ambilDataDashboard();
   }
 
   @override
@@ -63,9 +201,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-
               // HEADER / SAPAAN SISWA
-
               Row(
                 children: [
                   Icon(
@@ -81,7 +217,9 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Hallo, User',
+                          sedangMemuatNama
+                              ? 'Hallo, ...'
+                              : 'Hallo, $namaSiswa',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
@@ -101,15 +239,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                   ),
 
                   IconButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                              const NotifikasiSiswa(),
-                        ),
-                      );
-                    },
+                    onPressed: bukaNotifikasi,
                     icon: const Icon(
                       Icons.notifications_active,
                       color: Color(0xFF35699F),
@@ -122,8 +252,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
               const SizedBox(height: 3),
 
               // TEKS MOTIVASI
-
-              Text(
+              const Text(
                 'Mau menyampaikan pengaduan?\n'
                 'Kami siap membantu!',
                 style: TextStyle(
@@ -136,28 +265,16 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
               const SizedBox(height: 22),
 
               // TOMBOL BUAT PENGADUAN
-
               SizedBox(
                 width: double.infinity,
                 height: 42,
                 child: ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            const BuatPengaduan(),
-                      ),
-                    );
-                  },
-
+                  onPressed: bukaBuatPengaduan,
                   icon: const Icon(Icons.add, size: 20),
-
                   label: const Text(
                     'Buat Pengaduan',
                     style: TextStyle(fontSize: 12),
                   ),
-
                   style: ElevatedButton.styleFrom(
                     backgroundColor: biru,
                     foregroundColor: Colors.white,
@@ -172,13 +289,14 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
               const SizedBox(height: 28),
 
               // STATUS PENGADUAN
-
               Row(
                 children: [
                   Expanded(
                     child: statusCard(
                       'Menunggu',
-                      '1',
+                      sedangMemuatStatus
+                          ? '...'
+                          : jumlahMenunggu.toString(),
                       Icons.access_time_filled,
                       const Color(0xFFB2D3E1),
                       const Color(0xFF35699F),
@@ -191,7 +309,9 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                   Expanded(
                     child: statusCard(
                       'Proses',
-                      '2',
+                      sedangMemuatStatus
+                          ? '...'
+                          : jumlahProses.toString(),
                       Icons.access_time_filled,
                       const Color(0xFFEFCB78),
                       const Color(0xFFD18B00),
@@ -204,7 +324,9 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
                   Expanded(
                     child: statusCard(
                       'Selesai',
-                      '1',
+                      sedangMemuatStatus
+                          ? '...'
+                          : jumlahSelesai.toString(),
                       Icons.check_circle,
                       const Color(0xFF7AE77B),
                       const Color(0xFF00B82B),
@@ -217,16 +339,13 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
               const SizedBox(height: 34),
 
               // BANNER ASPIRAKU
-
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
-
                 decoration: BoxDecoration(
                   color: AppColors.biruMuda,
                   borderRadius: BorderRadius.circular(7),
                 ),
-
                 child: Row(
                   children: [
                     const Icon(
@@ -274,7 +393,6 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
       ),
 
       // BOTTOM NAVIGATION
-
       bottomNavigationBar: BottomNav(
         selectedIndex: selectedIndex,
         onTap: pilihMenu,
@@ -283,7 +401,6 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   }
 
   // WIDGET KARTU STATUS
-
   Widget statusCard(
     String judul,
     String jumlah,
@@ -294,14 +411,11 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   ) {
     return GestureDetector(
       onTap: onTap,
-
       child: Container(
         height: 68,
-
         decoration: BoxDecoration(
           color: warna,
           borderRadius: BorderRadius.circular(7),
-
           boxShadow: [
             BoxShadow(
               color: Colors.black.withOpacity(0.15),
@@ -310,7 +424,6 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
             ),
           ],
         ),
-
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

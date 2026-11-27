@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'dashboard_siswa.dart';
 import 'riwayat_pengaduan.dart';
@@ -7,19 +8,267 @@ import 'profil_siswa.dart';
 import 'detail_pengaduan.dart';
 import 'widgets/bottom_nav_siswa.dart';
 
-class NotifikasiSiswa extends StatelessWidget {
+class NotifikasiSiswa extends StatefulWidget {
   const NotifikasiSiswa({super.key});
 
+  @override
+  State<NotifikasiSiswa> createState() => _NotifikasiSiswaState();
+}
+
+class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
   static const Color biru = Color(0xFF243A9B);
   static const Color biruMuda = Color(0xFF65A9C3);
   static const Color cardBg = Color(0xFFF1F6F6);
   static const Color cardBorder = Color(0xFFD5E0E0);
 
+  final supabase = Supabase.instance.client;
+
+  bool sedangMemuat = true;
+  String? pesanError;
+
+  List<Map<String, dynamic>> daftarNotifikasi = [];
+
+  @override
+  void initState() {
+    super.initState();
+    ambilNotifikasi();
+  }
+
+  // MENGAMBIL NOTIFIKASI DARI SUPABASE
+  Future<void> ambilNotifikasi() async {
+    try {
+      setState(() {
+        sedangMemuat = true;
+        pesanError = null;
+      });
+
+      final user = supabase.auth.currentUser;
+
+      if (user == null) {
+        throw Exception('Kamu belum login.');
+      }
+
+      // AMBIL AKUN SISWA
+      final dataAkun = await supabase
+          .from('akun')
+          .select('id_akun')
+          .eq('auth_user_id', user.id)
+          .single();
+
+      final idAkun = dataAkun['id_akun'];
+
+      // AMBIL DATA SISWA
+      final dataSiswa = await supabase
+          .from('siswa')
+          .select('id_siswa')
+          .eq('id_akun', idAkun)
+          .single();
+
+      final idSiswa = dataSiswa['id_siswa'];
+
+      // AMBIL SEMUA PENGADUAN MILIK SISWA
+      final dataPengaduan = await supabase
+          .from('pengaduan')
+          .select(
+            'id_pengaduan, judul, lokasi, deskripsi, foto_bukti, '
+            'tanggal_pengaduan, status_saat_ini, kategori(nama_kategori)',
+          )
+          .eq('id_siswa', idSiswa);
+
+      if (dataPengaduan.isEmpty) {
+        if (!mounted) return;
+
+        setState(() {
+          daftarNotifikasi = [];
+          sedangMemuat = false;
+        });
+
+        return;
+      }
+
+      // SIMPAN DETAIL PENGADUAN BERDASARKAN ID
+      final Map<String, Map<String, dynamic>> petaPengaduan = {};
+
+      for (final item in dataPengaduan) {
+        petaPengaduan[item['id_pengaduan'].toString()] =
+            Map<String, dynamic>.from(item);
+      }
+
+      final daftarId = dataPengaduan
+          .map((item) => item['id_pengaduan'])
+          .toList();
+
+      // AMBIL RIWAYAT STATUS PENGADUAN
+      final dataRiwayat = await supabase
+          .from('riwayat_pengaduan')
+          .select(
+            'id_riwayat, id_pengaduan, status, tanggal_pengaduan, catatan',
+          )
+          .inFilter('id_pengaduan', daftarId)
+          .order('tanggal_pengaduan', ascending: false);
+
+      final List<Map<String, dynamic>> hasil = [];
+
+      for (final riwayat in dataRiwayat) {
+        final idPengaduan = riwayat['id_pengaduan'].toString();
+
+        final pengaduan = petaPengaduan[idPengaduan];
+
+        if (pengaduan == null) continue;
+
+        final status = (riwayat['status'] ?? 'Menunggu').toString();
+
+        final catatan =
+            (riwayat['catatan'] ?? '').toString();
+
+        final statusLower = status.toLowerCase();
+
+        String judulNotifikasi;
+        String deskripsiNotifikasi;
+        Color warna;
+
+        if (statusLower == 'menunggu') {
+          judulNotifikasi = 'Pengaduan Terkirim';
+
+          deskripsiNotifikasi =
+              'Pengaduan "${pengaduan['judul']}" berhasil dikirim dan sedang menunggu penanganan.';
+
+          warna = biruMuda;
+        } else if (statusLower == 'proses' ||
+            statusLower == 'diproses') {
+          judulNotifikasi = 'Pengaduan Diterima';
+
+          deskripsiNotifikasi =
+              'Pengaduan "${pengaduan['judul']}" sudah diterima dan sedang ditangani petugas.';
+
+          warna = const Color(0xFFE5B84B);
+        } else if (statusLower == 'selesai') {
+          judulNotifikasi = 'Pengaduan Selesai';
+
+          deskripsiNotifikasi =
+              'Pengaduan "${pengaduan['judul']}" sudah selesai ditangani.';
+
+          warna = const Color(0xFF4DDB5B);
+        } else {
+          judulNotifikasi = 'Status Berubah';
+
+          deskripsiNotifikasi =
+              'Status pengaduan "${pengaduan['judul']}" berubah menjadi $status.';
+
+          warna = biruMuda;
+        }
+
+        hasil.add({
+          'judul': judulNotifikasi,
+          'deskripsi': deskripsiNotifikasi,
+          'waktu': formatTanggal(riwayat['tanggal_pengaduan']),
+          'warna': warna,
+          'data': buatDataPengaduan(
+            pengaduan,
+            status,
+            catatan,
+          ),
+        });
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        daftarNotifikasi = hasil;
+        sedangMemuat = false;
+      });
+
+      debugPrint('Jumlah notifikasi: ${hasil.length}');
+    } catch (e) {
+      debugPrint('Gagal mengambil notifikasi: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+        pesanError = e.toString();
+      });
+    }
+  }
+
+  // MEMBUAT DATA UNTUK HALAMAN DETAIL
+  DataPengaduan buatDataPengaduan(
+    Map<String, dynamic> pengaduan,
+    String status,
+    String catatan,
+  ) {
+    final kategoriData = pengaduan['kategori'];
+
+    final kategori = kategoriData is Map
+        ? (kategoriData['nama_kategori'] ?? 'Umum').toString()
+        : 'Umum';
+
+    return DataPengaduan(
+      judul: (pengaduan['judul'] ?? '').toString(),
+      kategori: kategori,
+      tanggal: formatTanggal(pengaduan['tanggal_pengaduan']),
+      status: status,
+      icon: ambilIcon(kategori),
+      deskripsi: (pengaduan['deskripsi'] ?? '').toString(),
+      pengirim: 'Saya',
+      tanggapan: catatan.isNotEmpty
+          ? catatan
+          : 'Belum ada tanggapan dari petugas.',
+      foto: (pengaduan['foto_bukti'] ?? '').toString(),
+    );
+  }
+
+  // ICON BERDASARKAN KATEGORI
+  IconData ambilIcon(String kategori) {
+    final nama = kategori.toLowerCase();
+
+    if (nama.contains('fasilitas')) {
+      return Icons.chair_alt;
+    } else if (nama.contains('kebersihan')) {
+      return Icons.cleaning_services;
+    } else if (nama.contains('bully')) {
+      return Icons.people;
+    } else if (nama.contains('keamanan')) {
+      return Icons.security;
+    }
+
+    return Icons.report_problem;
+  }
+
+  // FORMAT TANGGAL
+  String formatTanggal(dynamic tanggal) {
+    if (tanggal == null) return '-';
+
+    try {
+      final date = DateTime.parse(tanggal.toString()).toLocal();
+
+      const bulan = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+        'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+      ];
+
+      final tanggalTeks =
+          '${date.day} ${bulan[date.month - 1]} ${date.year}';
+
+      if (tanggal.toString().contains('T')) {
+        final jam =
+            date.hour.toString().padLeft(2, '0');
+        final menit =
+            date.minute.toString().padLeft(2, '0');
+
+        return '$tanggalTeks, $jam:$menit';
+      }
+
+      return tanggalTeks;
+    } catch (_) {
+      return tanggal.toString();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,83 +308,99 @@ class NotifikasiSiswa extends StatelessWidget {
               ),
             ),
 
-            // DAFTAR NOTIFIKASI
+            // ISI NOTIFIKASI
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 25,
+              child: RefreshIndicator(
+                onRefresh: ambilNotifikasi,
+                color: biru,
+                child: Builder(
+                  builder: (context) {
+                    if (sedangMemuat) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: biru,
+                        ),
+                      );
+                    }
+
+                    if (pesanError != null) {
+                      return ListView(
+                        physics:
+                            const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          const SizedBox(height: 100),
+                          const Icon(
+                            Icons.error_outline,
+                            size: 45,
+                            color: Colors.redAccent,
+                          ),
+                          const SizedBox(height: 10),
+                          const Center(
+                            child: Text(
+                              'Gagal memuat notifikasi.',
+                              style: TextStyle(
+                                color: biru,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Center(
+                            child: TextButton(
+                              onPressed: ambilNotifikasi,
+                              child: const Text('Coba Lagi'),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+
+                    if (daftarNotifikasi.isEmpty) {
+                      return ListView(
+                        physics:
+                            const AlwaysScrollableScrollPhysics(),
+                        children: const [
+                          SizedBox(height: 100),
+                          Icon(
+                            Icons.notifications_none,
+                            size: 55,
+                            color: biruMuda,
+                          ),
+                          SizedBox(height: 12),
+                          Center(
+                            child: Text(
+                              'Belum ada notifikasi.',
+                              style: TextStyle(
+                                color: biru,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+
+                    return ListView.builder(
+                      physics:
+                          const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 25,
+                      ),
+                      itemCount: daftarNotifikasi.length,
+                      itemBuilder: (context, index) {
+                        final item = daftarNotifikasi[index];
+
+                        return kartuNotifikasi(
+                          judul: item['judul'],
+                          deskripsi: item['deskripsi'],
+                          waktu: item['waktu'],
+                          warna: item['warna'],
+                          data: item['data'],
+                        );
+                      },
+                    );
+                  },
                 ),
-                children: [
-
-                  // NOTIFIKASI KIPAS
-                  kartuNotifikasi(
-                    context: context,
-                    judul: 'Status Berubah',
-                    deskripsi:
-                        'Pengaduan Kipas Kelas XII-TKJ B telah berubah menjadi Diproses oleh Admin.',
-                    waktu: '12 Sep 2026, 09:12',
-                    warna: const Color(0xFFE5B84B),
-                    data: const DataPengaduan(
-                      judul: 'Kipas Kelas XII-Tkj B Rusak',
-                      kategori: 'Fasilitas',
-                      tanggal: '25 Sep 2026',
-                      status: 'Proses',
-                      icon: Icons.air,
-                      deskripsi:
-                          'Kipas kelas tidak berfungsi dengan baik.',
-                      pengirim: 'Silpi Pipi',
-                      tanggapan:
-                          'Pengaduan sedang ditangani petugas.',
-                      foto: '',
-                    ),
-                  ),
-
-                  // NOTIFIKASI LAMPU
-                  kartuNotifikasi(
-                    context: context,
-                    judul: 'Status Berubah',
-                    deskripsi:
-                        'Pengaduan Lampu Kelas XII-ELIN A telah berubah menjadi Selesai oleh Admin.',
-                    waktu: '20 Sep 2026, 12:12',
-                    warna: const Color(0xFF4DDB5B),
-                    data: const DataPengaduan(
-                      judul: 'Lampu Kelas XII-Elin A Rusak',
-                      kategori: 'Fasilitas',
-                      tanggal: '25 Sep 2026',
-                      status: 'Selesai',
-                      icon: Icons.lightbulb,
-                      deskripsi:
-                          'Lampu di kelas XII Elin B rusak mulai 2 hari yang lalu. Mohon segera diperbaiki karena minim pencahayaan saat pembelajaran.',
-                      pengirim: 'Adinda Azahrah',
-                      tanggapan:
-                          'Lampu sudah diperbaiki, bisa digunakan kembali semoga nyaman.',
-                      foto: '',
-                    ),
-                  ),
-
-                  // NOTIFIKASI PENGADUAN DITERIMA
-                  kartuNotifikasi(
-                    context: context,
-                    judul: 'Pengaduan Diterima',
-                    deskripsi:
-                        'Pengaduan kamu berhasil dikirim.',
-                    waktu: 'Kemarin',
-                    warna: biruMuda,
-                    data: const DataPengaduan(
-                      judul: 'Meja Kelas Xl-Metro B Rusak',
-                      kategori: 'Fasilitas',
-                      tanggal: '07 Oct 2026',
-                      status: 'Menunggu',
-                      icon: Icons.table_restaurant,
-                      deskripsi:
-                          'Meja kelas mengalami kerusakan.',
-                      pengirim: 'Silpi Pipi',
-                      tanggapan:
-                          'Belum ada tanggapan dari petugas.',
-                      foto: '',
-                    ),
-                  ),
-                ],
               ),
             ),
           ],
@@ -175,7 +440,6 @@ class NotifikasiSiswa extends StatelessWidget {
 
   // KARTU NOTIFIKASI
   Widget kartuNotifikasi({
-    required BuildContext context,
     required String judul,
     required String deskripsi,
     required String waktu,
@@ -183,18 +447,14 @@ class NotifikasiSiswa extends StatelessWidget {
     required DataPengaduan data,
   }) {
     return GestureDetector(
-      // BUKA DETAIL PENGADUAN
       onTap: () {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => DetailPengaduan(
-              data: data,
-            ),
+            builder: (_) => DetailPengaduan(data: data),
           ),
         );
       },
-
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.symmetric(
@@ -209,7 +469,6 @@ class NotifikasiSiswa extends StatelessWidget {
             width: 1,
           ),
         ),
-
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -243,9 +502,7 @@ class NotifikasiSiswa extends StatelessWidget {
                       color: biru,
                     ),
                   ),
-
                   const SizedBox(height: 2),
-
                   Text(
                     deskripsi,
                     style: const TextStyle(
@@ -254,9 +511,7 @@ class NotifikasiSiswa extends StatelessWidget {
                       height: 1.2,
                     ),
                   ),
-
                   const SizedBox(height: 3),
-
                   Text(
                     waktu,
                     style: const TextStyle(

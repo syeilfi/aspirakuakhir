@@ -1,5 +1,7 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../constants/app_colors.dart';
 import '../constants/app_fonts.dart';
 
@@ -28,8 +30,7 @@ class DataPengaduan {
   });
 }
 
-
-class DetailPengaduan extends StatelessWidget {
+class DetailPengaduan extends StatefulWidget {
   final DataPengaduan data;
 
   const DetailPengaduan({
@@ -38,8 +39,76 @@ class DetailPengaduan extends StatelessWidget {
   });
 
   @override
+  State<DetailPengaduan> createState() => _DetailPengaduanState();
+}
+
+class _DetailPengaduanState extends State<DetailPengaduan> {
+  String? fotoUrl;
+  bool loadingFoto = false;
+  bool gagalMemuatFoto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    buatSignedUrl();
+  }
+
+  // MEMBUAT SIGNED URL UNTUK FOTO DARI STORAGE PRIVATE
+  Future<void> buatSignedUrl() async {
+    final String pathFoto = widget.data.foto.trim();
+
+    if (pathFoto.isEmpty) {
+      return;
+    }
+
+    // Jika sudah berupa URL, langsung gunakan.
+    if (pathFoto.startsWith('http')) {
+      setState(() {
+        fotoUrl = pathFoto;
+      });
+      return;
+    }
+
+    setState(() {
+      loadingFoto = true;
+    });
+
+    try {
+      String path = pathFoto;
+
+      // Menghapus nama bucket jika ikut tersimpan di path.
+      if (path.startsWith('bukti-pengaduan/')) {
+        path = path.replaceFirst('bukti-pengaduan/', '');
+      }
+
+      path = path.replaceFirst(RegExp(r'^/'), '');
+
+      final String url = await Supabase.instance.client.storage
+          .from('bukti-pengaduan')
+          .createSignedUrl(path, 3600);
+
+      if (!mounted) return;
+
+      setState(() {
+        fotoUrl = url;
+        loadingFoto = false;
+      });
+    } catch (e) {
+      debugPrint('Gagal memuat foto pengaduan: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        loadingFoto = false;
+        gagalMemuatFoto = true;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final Color biru = AppColors.biruTua;
+    final data = widget.data;
 
     Color warnaStatus = data.status == 'Selesai'
         ? const Color(0xFF4DDB5B)
@@ -187,6 +256,7 @@ class DetailPengaduan extends StatelessWidget {
 
                       const SizedBox(height: 14),
 
+                      // FOTO BUKTI
                       Text(
                         'Foto Bukti:',
                         style: TextStyle(
@@ -199,29 +269,9 @@ class DetailPengaduan extends StatelessWidget {
                       const SizedBox(height: 10),
 
                       ClipRRect(
-  borderRadius: BorderRadius.circular(8),
-  child: data.foto.isNotEmpty
-      ? Image.asset(
-          data.foto,
-          height: 120,
-          width: 150,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            return Container(
-              height: 120,
-              width: 150,
-              color: AppColors.hijauKebiruan,
-              child: const Icon(Icons.broken_image_outlined),
-            );
-          },
-        )
-      : Container(
-          height: 120,
-          width: 150,
-          color: AppColors.hijauKebiruan,
-          child: const Icon(Icons.image_outlined),
-        ),
-),
+                        borderRadius: BorderRadius.circular(8),
+                        child: _tampilanFoto(),
+                      ),
 
                       const SizedBox(height: 15),
 
@@ -234,60 +284,58 @@ class DetailPengaduan extends StatelessWidget {
                       const Divider(height: 25),
 
                       // TANGGAPAN TERBARU
-Text(
-  'Tanggapan Terbaru',
-  style: TextStyle(
-    fontSize: 13,
-    fontWeight: FontWeight.bold,
-    color: AppColors.biruTua,
-  ),
-),
+                      Text(
+                        'Tanggapan Terbaru',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.biruTua,
+                        ),
+                      ),
 
-const SizedBox(height: 12),
+                      const SizedBox(height: 12),
 
-Container(
-  width: double.infinity,
-  padding: const EdgeInsets.all(12),
-  decoration: BoxDecoration(
-    color: AppColors.hijauKebiruan,
-    borderRadius: BorderRadius.circular(10),
-  ),
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          Icon(
-            Icons.account_circle,
-            color: AppColors.biruTua,
-            size: 22,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'Petugas Sapras',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: AppColors.biruTua,
-            ),
-          ),
-        ],
-      ),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.hijauKebiruan,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.account_circle,
+                                  color: AppColors.biruTua,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Petugas Sapras',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.biruTua,
+                                  ),
+                                ),
+                              ],
+                            ),
 
-      const SizedBox(height: 10),
+                            const SizedBox(height: 10),
 
-      Text(
-        data.tanggapan,
-        style: const TextStyle(
-          fontSize: 11,
-          color: Colors.black87,
-        ),
-      ),
-    ],
-  ),
-),
-
-const SizedBox(height: 10),
+                            Text(
+                              data.tanggapan,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Colors.black87,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
 
                       const SizedBox(height: 10),
                     ],
@@ -298,6 +346,59 @@ const SizedBox(height: 10),
           ],
         ),
       ),
+    );
+  }
+
+  // TAMPILAN FOTO
+  Widget _tampilanFoto() {
+    if (widget.data.foto.trim().isEmpty) {
+      return Container(
+        height: 120,
+        width: 150,
+        color: AppColors.hijauKebiruan,
+        child: const Icon(Icons.image_not_supported_outlined),
+      );
+    }
+
+    if (loadingFoto) {
+      return Container(
+        height: 120,
+        width: 150,
+        color: AppColors.hijauKebiruan,
+        child: const Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (gagalMemuatFoto || fotoUrl == null) {
+      return Container(
+        height: 120,
+        width: 150,
+        color: AppColors.hijauKebiruan,
+        child: const Icon(
+          Icons.broken_image_outlined,
+          size: 35,
+        ),
+      );
+    }
+
+    return Image.network(
+      fotoUrl!,
+      height: 120,
+      width: 150,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) {
+        return Container(
+          height: 120,
+          width: 150,
+          color: AppColors.hijauKebiruan,
+          child: const Icon(
+            Icons.broken_image_outlined,
+            size: 35,
+          ),
+        );
+      },
     );
   }
 
