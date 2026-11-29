@@ -1,13 +1,15 @@
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'detail_laporan.dart';
 import 'notifikasi_guru.dart';
 import 'profil_guru.dart';
 
 /// Halaman Daftar Tugas Pengaduan (Petugas)
-/// [filterAwal]: 0 = Ditugaskan, 1 = Proses, 2 = Selesai
+/// filterAwal: 0 = Ditugaskan, 1 = Proses, 2 = Selesai
 class DaftarTugas extends StatefulWidget {
   final int filterAwal;
 
@@ -18,7 +20,6 @@ class DaftarTugas extends StatefulWidget {
 }
 
 class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
-  // ====== WARNA ======
   static const Color navy = Color(0xFF243A9B);
   static const Color glyphNavy = Color(0xFF1F3A8F);
   static const Color blueIcon = Color(0xFF2F63A0);
@@ -38,83 +39,275 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   static const Color badgeText = Color(0xFF2F5F9E);
 
   late int _selectedFilter;
-  static const _filters = ['Ditugaskan', 'Proses', 'Selesai'];
-  static const _filterStatus = [
-    StatusPengaduan.ditugaskan,
-    StatusPengaduan.proses,
-    StatusPengaduan.selesai,
-  ];
-  static const _filterWidths = [82.0, 90.0, 88.0];
 
-  // Pagination
+  static const _filters = ['Menunggu', 'Proses', 'Selesai'];
+
+static const _filterStatus = [
+  StatusPengaduan.menunggu,
+  StatusPengaduan.proses,
+  StatusPengaduan.selesai,
+];
+
+static const _filterWidths = [82.0, 90.0, 88.0];
+
   static const int _perPage = 6;
   int _page = 1;
+
+  List<Pengaduan> _items = [];
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _selectedFilter = widget.filterAwal;
+    _selectedFilter = widget.filterAwal.clamp(0, 2);
+    _muatTugas();
   }
 
-  // Data contoh (ganti dengan data dari database/API)
-  static final List<Pengaduan> _items = _buatData();
+  // =======================================================
+  // MENGAMBIL TUGAS DARI SUPABASE
+  // =======================================================
 
-  static List<Pengaduan> _buatData() {
-    const barang = ['Meja', 'Kursi', 'Kipas'];
-    const jenis = [JenisBarang.meja, JenisBarang.kursi, JenisBarang.kipas];
-    const deskripsi = [
-      'Meja rusak, bagian kaki goyang\ndan tidak stabil saat dipakai\nbelajar',
-      'Kursi rusak, sandaran patah\nsehingga tidak nyaman untuk\ndiduduki',
-      'Kipas rusak mulai 2 hari yang lalu.\nMohon segera diperbarui karena\nsangat panas saat pembelajaran',
-    ];
-    // Jurusan: Tkj, Rpl, Metro, Elin
-    const kelas = [
-      'XII-Rpl B', 'X-Tkj A', 'XII-Metro A', 'XI-Elin A',
-      'XI-Tkj C', 'X-Rpl A', 'X-Metro B', 'XII-Elin B',
-    ];
-    const tanggal = [
-      '12 Sep 2026', '25 Sep 2026', '07 Okt 2026', '12 Okt 2026',
-    ];
-    const pengirim = [
-      'Adinda Azahra', 'Galang Atmaja', 'Rizky Pratama', 'Nabila Putri',
-    ];
-    const statusList = [
-      StatusPengaduan.ditugaskan,
-      StatusPengaduan.proses,
-      StatusPengaduan.selesai,
-    ];
-    // jumlah data tiap status: Ditugaskan, Proses, Selesai
-    const jumlah = [8, 7, 13];
+  Future<void> _muatTugas() async {
+    if (!mounted) return;
 
-    final hasil = <Pengaduan>[];
-    for (int s = 0; s < statusList.length; s++) {
-      for (int i = 0; i < jumlah[s]; i++) {
-        final b = (i + s) % 3;
-        hasil.add(
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final supabase = Supabase.instance.client;
+      final user = supabase.auth.currentUser;
+
+      if (user == null) {
+        throw Exception(
+          'Sesi login tidak ditemukan. Silakan login kembali.',
+        );
+      }
+
+      // 1. Cari akun yang sedang login.
+      final akun = await supabase
+          .from('akun')
+          .select('id_akun')
+          .eq('auth_user_id', user.id)
+          .maybeSingle();
+
+      debugPrint('AKUN LOGIN: $akun');
+
+      if (akun == null) {
+        throw Exception('Data akun Guru tidak ditemukan.');
+      }
+
+      // 2. Cari data petugas berdasarkan akun.
+      final petugas = await supabase
+          .from('petugas')
+          .select('id_petugas')
+          .eq('id_akun', akun['id_akun'])
+          .maybeSingle();
+
+      debugPrint('DATA PETUGAS LOGIN: $petugas');
+
+      if (petugas == null) {
+        throw Exception('Data petugas tidak ditemukan.');
+      }
+
+      final idPetugas = petugas['id_petugas'];
+
+      // 3. Ambil hanya penugasan milik petugas yang login.
+      final hasil = await supabase
+          .from('penugasan')
+          .select('''
+            id_penugasan,
+            id_pengaduan,
+            id_petugas,
+            tanggal_penugasan,
+            status_penugasan,
+            pengaduan (
+              id_pengaduan,
+              id_siswa,
+              judul,
+              tanggal_pengaduan,
+              status_saat_ini,
+              lokasi,
+              deskripsi,
+              foto_bukti,
+              kategori (nama_kategori)
+            )
+          ''')
+          .eq('id_petugas', idPetugas)
+          .order('tanggal_penugasan', ascending: false);
+
+      debugPrint('HASIL PENUGASAN: $hasil');
+
+      final List<Pengaduan> daftar = [];
+
+      for (final item in hasil) {
+        final laporan = item['pengaduan'];
+
+        if (laporan == null) continue;
+
+        final judul = (laporan['judul'] ?? 'Pengaduan').toString();
+
+        // Memisahkan nama barang dan kondisi.
+        String namaBarang = judul;
+        String kondisi = '';
+
+        if (judul.toLowerCase().endsWith(' rusak')) {
+          namaBarang = judul.substring(0, judul.length - 6).trim();
+          kondisi = 'Rusak';
+        }
+
+        // Mengambil kategori.
+        final kategoriData = laporan['kategori'];
+        String kategori = 'Umum';
+
+        if (kategoriData is Map) {
+          kategori =
+              (kategoriData['nama_kategori'] ?? 'Umum').toString();
+        } else if (kategoriData is List && kategoriData.isNotEmpty) {
+          kategori =
+              (kategoriData.first['nama_kategori'] ?? 'Umum').toString();
+        }
+
+        // 4. Mengambil nama siswa berdasarkan id_siswa.
+        String pengirim = 'Siswa';
+        final idSiswa = laporan['id_siswa'];
+
+        if (idSiswa != null) {
+          try {
+            final dataSiswa = await supabase
+                .from('siswa')
+                .select('nama_siswa')
+                .eq('id_siswa', idSiswa)
+                .maybeSingle();
+
+            if (dataSiswa != null) {
+              pengirim =
+                  (dataSiswa['nama_siswa'] ?? 'Siswa').toString();
+            }
+
+            debugPrint('DATA SISWA: $dataSiswa');
+          } catch (e) {
+            debugPrint('GAGAL MENGAMBIL NAMA SISWA: $e');
+          }
+        }
+
+        // Menentukan ikon berdasarkan judul laporan.
+        final judulLower = judul.toLowerCase();
+
+        JenisBarang jenis = JenisBarang.kipas;
+
+        if (judulLower.contains('meja')) {
+          jenis = JenisBarang.meja;
+        } else if (judulLower.contains('kursi')) {
+          jenis = JenisBarang.kursi;
+        } else if (judulLower.contains('kipas')) {
+          jenis = JenisBarang.kipas;
+        }
+
+        // Menentukan status berdasarkan status laporan.
+        final statusLaporan =
+    (laporan['status_saat_ini'] ?? '').toString().toLowerCase();
+
+final statusPenugasan =
+    (item['status_penugasan'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+
+StatusPengaduan status;
+
+// Tugas baru belum boleh masuk daftar status.
+if (statusPenugasan == 'ditugaskan') {
+  continue;
+} else if (statusPenugasan == 'menunggu') {
+  status = StatusPengaduan.menunggu;
+} else if (statusPenugasan == 'proses') {
+  status = StatusPengaduan.proses;
+} else if (statusPenugasan == 'selesai') {
+  status = StatusPengaduan.selesai;
+} else {
+  continue;
+}
+
+        // Format tanggal.
+        final tanggalMentah = laporan['tanggal_pengaduan'];
+        String tanggal = '-';
+
+        if (tanggalMentah != null) {
+          final parsed = DateTime.tryParse(tanggalMentah.toString());
+
+          if (parsed != null) {
+            const bulan = [
+              'Jan', 'Feb', 'Mar', 'Apr',
+              'Mei', 'Jun', 'Jul', 'Agu',
+              'Sep', 'Okt', 'Nov', 'Des',
+            ];
+
+            tanggal =
+                '${parsed.day.toString().padLeft(2, '0')} '
+                '${bulan[parsed.month - 1]} ${parsed.year}';
+          }
+        }
+
+        // Mengambil ID dari database.
+        final idPengaduan = int.tryParse(
+          (laporan['id_pengaduan'] ?? item['id_pengaduan']).toString(),
+        );
+
+        final idPenugasan = int.tryParse(
+          item['id_penugasan'].toString(),
+        );
+
+        // Menambahkan data pengaduan ke daftar.
+        daftar.add(
           Pengaduan(
-            namaBarang:
-                '${barang[b]} Kelas ${kelas[(i * 3 + s) % kelas.length]}',
-            kondisi: 'Rusak',
-            kategori: 'Fasilitas',
-            tanggal: tanggal[(i + s) % tanggal.length],
-            jenis: jenis[b],
-            status: statusList[s],
-            deskripsi: deskripsi[b],
-            pengirim: pengirim[(i + s) % pengirim.length],
+            idPengaduan: idPengaduan,
+            idPenugasan: idPenugasan,
+            namaBarang: namaBarang,
+            kondisi: kondisi,
+            kategori: kategori,
+            tanggal: tanggal,
+            jenis: jenis,
+            status: status,
+            deskripsi: (laporan['deskripsi'] ?? '-').toString(),
+            pengirim: pengirim,
+            lokasi: (laporan['lokasi'] ?? '-').toString(),
+            fotoBukti: (laporan['foto_bukti'] ?? '').toString(),
           ),
         );
       }
+
+      if (!mounted) return;
+
+      setState(() {
+        _items = daftar;
+        _loading = false;
+        _page = 1;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
     }
-    return hasil;
   }
 
-  List<Pengaduan> get _filtered =>
-      _items.where((e) => e.status == _filterStatus[_selectedFilter]).toList();
+  List<Pengaduan> get _filtered {
+    return _items
+        .where((e) => e.status == _filterStatus[_selectedFilter])
+        .toList();
+  }
 
   void _openDetail(Pengaduan item) {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => DetailLaporan(data: item)),
+      MaterialPageRoute(
+        builder: (_) => DetailLaporan(data: item),
+      ),
     );
   }
 
@@ -122,7 +315,9 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   Widget build(BuildContext context) {
     final list = _filtered;
     final totalPages = math.max(1, (list.length / _perPage).ceil());
+
     if (_page > totalPages) _page = totalPages;
+
     final start = (_page - 1) * _perPage;
     final pageItems =
         list.sublist(start, math.min(list.length, start + _perPage));
@@ -149,19 +344,56 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
             _buildFilters(),
             const SizedBox(height: 35),
             Expanded(
-              child: pageItems.isEmpty
+              child: _loading
                   ? const Center(
-                      child: Text(
-                        'Belum ada tugas',
-                        style: TextStyle(color: Colors.grey, fontSize: 13),
-                      ),
+                      child: CircularProgressIndicator(color: navy),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 31),
-                      itemCount: pageItems.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 6),
-                      itemBuilder: (_, i) => _buildItem(pageItems[i]),
-                    ),
+                  : _error != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(25),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  color: Colors.red,
+                                  size: 35,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Gagal memuat daftar tugas:\n$_error',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton(
+                                  onPressed: _muatTugas,
+                                  child: const Text('Coba Lagi'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : pageItems.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'Belum ada tugas',
+                                style: TextStyle(
+                                  color: Colors.grey,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 31),
+                              itemCount: pageItems.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (_, i) =>
+                                  _buildItem(pageItems[i]),
+                            ),
             ),
             _buildPagination(totalPages),
           ],
@@ -172,18 +404,20 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   }
 
   // ================= FILTER CHIPS =================
+
   Widget _buildFilters() {
     return Padding(
       padding: const EdgeInsets.only(left: 31),
       child: Row(
         children: List.generate(_filters.length, (i) {
           final active = i == _selectedFilter;
+
           return Padding(
             padding: const EdgeInsets.only(right: 15),
             child: GestureDetector(
               onTap: () => setState(() {
                 _selectedFilter = i;
-                _page = 1; // kembali ke halaman pertama saat filter diganti
+                _page = 1;
               }),
               child: Container(
                 width: _filterWidths[i],
@@ -223,10 +457,11 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   }
 
   // ================= ITEM =================
+
   Widget _buildItem(Pengaduan item) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _openDetail(item), // seluruh kartu (termasuk badge) bisa ditekan
+      onTap: () => _openDetail(item),
       child: Container(
         height: 59,
         padding: const EdgeInsets.symmetric(horizontal: 9),
@@ -311,7 +546,11 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(Icons.chevron_right, size: 22, color: Color(0xFF555555)),
+            const Icon(
+              Icons.chevron_right,
+              size: 22,
+              color: Color(0xFF555555),
+            ),
           ],
         ),
       ),
@@ -319,11 +558,12 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   }
 
   // ================= PAGINATION =================
+
   Widget _buildPagination(int totalPages) {
     if (totalPages <= 1) return const SizedBox.shrink();
 
-    // tampilkan maksimal 5 nomor halaman
-    final first = (_page - 2).clamp(1, math.max(1, totalPages - 4)).toInt();
+    final first =
+        (_page - 2).clamp(1, math.max(1, totalPages - 4)).toInt();
     final last = math.min(totalPages, first + 4);
 
     return Padding(
@@ -349,6 +589,7 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
 
   Widget _pageButton(int p) {
     final active = p == _page;
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _page = p),
@@ -394,19 +635,23 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
         child: Icon(
           icon,
           size: 22,
-          color: enabled ? const Color(0xFF555555) : const Color(0xFFCCD6D6),
+          color: enabled
+              ? const Color(0xFF555555)
+              : const Color(0xFFCCD6D6),
         ),
       ),
     );
   }
 
   // ================= BOTTOM NAV =================
+
   Widget _buildBottomNav() {
     return Container(
       height: 84,
       decoration: BoxDecoration(
         color: const Color(0xFFFCFAF7),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+        borderRadius:
+            const BorderRadius.vertical(top: Radius.circular(14)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.15),
@@ -419,7 +664,7 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
           _navItem(Icons.home_filled, 38, navInactive, () {
-            Navigator.maybePop(context); // kembali ke dashboard
+            Navigator.maybePop(context);
           }),
           _navItem(Icons.assignment_turned_in, 32, blueIcon, () {}),
           _navItem(Icons.notifications, 32, navInactive, () {
@@ -442,7 +687,12 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
     );
   }
 
-  Widget _navItem(IconData icon, double size, Color color, VoidCallback onTap) {
+  Widget _navItem(
+    IconData icon,
+    double size,
+    Color color,
+    VoidCallback onTap,
+  ) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -455,11 +705,9 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
   }
 }
 
-// ======================================================================
-// DATA PENGADUAN & IKON (dipakai juga oleh detaillaporan.dart)
-// ======================================================================
-
-// ======================= DATA =======================
+// =======================================================
+// MODEL DATA PENGADUAN
+// =======================================================
 
 enum JenisBarang { meja, kursi, kipas }
 
@@ -481,17 +729,29 @@ extension StatusPengaduanLabel on StatusPengaduan {
 }
 
 class Pengaduan {
-  final String namaBarang; // contoh: 'Kipas Kelas XII-Metro B'
-  final String kondisi; // contoh: 'Rusak'
+  // ID dari database Supabase.
+  final int? idPengaduan;
+  final int? idPenugasan;
+
+  final String namaBarang;
+  final String kondisi;
   final String kategori;
   final String tanggal;
   final JenisBarang jenis;
   final StatusPengaduan status;
   final String deskripsi;
   final String pengirim;
+
+  // Data lokasi dan foto bukti asli dari siswa.
+  final String lokasi;
+  final String fotoBukti;
+
+  // Tetap disediakan untuk contoh desain lama.
   final String fotoAsset;
 
   const Pengaduan({
+    this.idPengaduan,
+    this.idPenugasan,
     required this.namaBarang,
     required this.kondisi,
     required this.kategori,
@@ -500,24 +760,45 @@ class Pengaduan {
     required this.status,
     required this.deskripsi,
     required this.pengirim,
+    this.lokasi = '-',
+    this.fotoBukti = '',
     this.fotoAsset = 'assets/images/foto_bukti.jpg',
   });
 
-  String get judul => '$namaBarang $kondisi';
+  String get judul => '$namaBarang $kondisi'.trim();
 
-  Pengaduan copyWith({StatusPengaduan? status}) => Pengaduan(
-        namaBarang: namaBarang,
-        kondisi: kondisi,
-        kategori: kategori,
-        tanggal: tanggal,
-        jenis: jenis,
-        status: status ?? this.status,
-        deskripsi: deskripsi,
-        pengirim: pengirim,
-        fotoAsset: fotoAsset,
-      );
+  Pengaduan copyWith({
+    int? idPengaduan,
+    int? idPenugasan,
+    String? namaBarang,
+    String? kondisi,
+    String? kategori,
+    String? tanggal,
+    JenisBarang? jenis,
+    StatusPengaduan? status,
+    String? deskripsi,
+    String? pengirim,
+    String? lokasi,
+    String? fotoBukti,
+    String? fotoAsset,
+  }) {
+    return Pengaduan(
+      idPengaduan: idPengaduan ?? this.idPengaduan,
+      idPenugasan: idPenugasan ?? this.idPenugasan,
+      namaBarang: namaBarang ?? this.namaBarang,
+      kondisi: kondisi ?? this.kondisi,
+      kategori: kategori ?? this.kategori,
+      tanggal: tanggal ?? this.tanggal,
+      jenis: jenis ?? this.jenis,
+      status: status ?? this.status,
+      deskripsi: deskripsi ?? this.deskripsi,
+      pengirim: pengirim ?? this.pengirim,
+      lokasi: lokasi ?? this.lokasi,
+      fotoBukti: fotoBukti ?? this.fotoBukti,
+      fotoAsset: fotoAsset ?? this.fotoAsset,
+    );
+  }
 
-  /// Data persis seperti yang ada di desain halaman detail.
   static const Pengaduan contohDesain = Pengaduan(
     namaBarang: 'Kipas Kelas XII-Metro B',
     kondisi: 'Rusak',
@@ -533,8 +814,10 @@ class Pengaduan {
   );
 }
 
-// ======================= IKON =======================
-/// Ikon meja / kursi / kipas (digambar manual dengan CustomPainter).
+// =======================================================
+// IKON MEJA / KURSI / KIPAS
+// =======================================================
+
 class JenisBarangIcon extends StatelessWidget {
   final JenisBarang jenis;
   final double size;
@@ -550,6 +833,7 @@ class JenisBarangIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final CustomPainter painter;
+
     switch (jenis) {
       case JenisBarang.meja:
         painter = MejaIconPainter(color);
@@ -561,7 +845,12 @@ class JenisBarangIcon extends StatelessWidget {
         painter = KipasIconPainter(color);
         break;
     }
-    return SizedBox(width: size, height: size, child: CustomPaint(painter: painter));
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: painter),
+    );
   }
 }
 
@@ -579,21 +868,35 @@ class MejaIconPainter extends CustomPainter {
       ..strokeWidth = 1.8 * u
       ..strokeCap = StrokeCap.round;
 
-    // papan meja
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Rect.fromLTWH(1 * u, 3 * u, 18 * u, 4.5 * u), Radius.circular(1.2 * u)),
+        Rect.fromLTWH(1 * u, 3 * u, 18 * u, 4.5 * u),
+        Radius.circular(1.2 * u),
+      ),
       fill,
     );
-    // rangka bawah
-    canvas.drawRect(Rect.fromLTWH(3.5 * u, 8.5 * u, 13 * u, 2.5 * u), fill);
-    // kaki
-    canvas.drawLine(Offset(4.5 * u, 11 * u), Offset(4.5 * u, 18 * u), line);
-    canvas.drawLine(Offset(15.5 * u, 11 * u), Offset(15.5 * u, 18 * u), line);
+
+    canvas.drawRect(
+      Rect.fromLTWH(3.5 * u, 8.5 * u, 13 * u, 2.5 * u),
+      fill,
+    );
+
+    canvas.drawLine(
+      Offset(4.5 * u, 11 * u),
+      Offset(4.5 * u, 18 * u),
+      line,
+    );
+
+    canvas.drawLine(
+      Offset(15.5 * u, 11 * u),
+      Offset(15.5 * u, 18 * u),
+      line,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant MejaIconPainter old) => old.color != color;
+  bool shouldRepaint(covariant MejaIconPainter old) =>
+      old.color != color;
 }
 
 class KursiIconPainter extends CustomPainter {
@@ -610,25 +913,38 @@ class KursiIconPainter extends CustomPainter {
       ..strokeWidth = 1.8 * u
       ..strokeCap = StrokeCap.round;
 
-    // sandaran
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Rect.fromLTWH(4 * u, 1.5 * u, 12 * u, 7 * u), Radius.circular(1.5 * u)),
+        Rect.fromLTWH(4 * u, 1.5 * u, 12 * u, 7 * u),
+        Radius.circular(1.5 * u),
+      ),
       fill,
     );
-    // dudukan
+
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Rect.fromLTWH(2 * u, 10 * u, 16 * u, 3.5 * u), Radius.circular(1.2 * u)),
+        Rect.fromLTWH(2 * u, 10 * u, 16 * u, 3.5 * u),
+        Radius.circular(1.2 * u),
+      ),
       fill,
     );
-    // kaki
-    canvas.drawLine(Offset(5 * u, 13.5 * u), Offset(5 * u, 18.5 * u), line);
-    canvas.drawLine(Offset(15 * u, 13.5 * u), Offset(15 * u, 18.5 * u), line);
+
+    canvas.drawLine(
+      Offset(5 * u, 13.5 * u),
+      Offset(5 * u, 18.5 * u),
+      line,
+    );
+
+    canvas.drawLine(
+      Offset(15 * u, 13.5 * u),
+      Offset(15 * u, 18.5 * u),
+      line,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant KursiIconPainter old) => old.color != color;
+  bool shouldRepaint(covariant KursiIconPainter old) =>
+      old.color != color;
 }
 
 class KipasIconPainter extends CustomPainter {
@@ -645,26 +961,29 @@ class KipasIconPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6 * u;
 
-    // cincin luar
     canvas.drawCircle(c, 9 * u, ring);
 
-    // 4 baling-baling
     canvas.save();
     canvas.translate(c.dx, c.dy);
     canvas.rotate(math.pi / 4);
+
     for (int i = 0; i < 4; i++) {
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(0, -4.2 * u), width: 4.6 * u, height: 6.6 * u),
+        Rect.fromCenter(
+          center: Offset(0, -4.2 * u),
+          width: 4.6 * u,
+          height: 6.6 * u,
+        ),
         fill,
       );
       canvas.rotate(math.pi / 2);
     }
-    canvas.restore();
 
-    // poros tengah
+    canvas.restore();
     canvas.drawCircle(c, 1.6 * u, fill);
   }
 
   @override
-  bool shouldRepaint(covariant KipasIconPainter old) => old.color != color;
+  bool shouldRepaint(covariant KipasIconPainter old) =>
+      old.color != color;
 }

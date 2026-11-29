@@ -1,6 +1,7 @@
 
 import 'package:aspiraku/constants/app_colors.dart';
 import 'package:flutter/material.dart';
+import 'daftar_tugas.dart';
 
 /// Halaman konfirmasi setelah menekan "Simpan" di halaman Ubah Status Laporan.
 class PetugasKonfirmasiPage extends StatelessWidget {
@@ -18,14 +19,29 @@ class PetugasKonfirmasiPage extends StatelessWidget {
   static const double kGambarLebar = 0.55;
 
   void _kembaliKeDaftar(BuildContext context) {
-    Navigator.popUntil(
-      context,
-      (route) =>
-          route.settings.name == '/petugas/daftar-tugas' ||
-          route.settings.name == '/petugas/notifikasi' ||
-          route.isFirst,
-    );
+  final status = statusBaru.toLowerCase();
+
+  final int filterAwal;
+
+  if (status.contains('selesai')) {
+    filterAwal = 2;
+  } else if (status.contains('proses')) {
+    filterAwal = 1;
+  } else {
+    filterAwal = 0;
   }
+
+  Navigator.pushAndRemoveUntil(
+    context,
+    MaterialPageRoute(
+      settings: const RouteSettings(
+        name: '/petugas/daftar-tugas',
+      ),
+      builder: (_) => DaftarTugas(filterAwal: filterAwal),
+    ),
+    (route) => route.isFirst,
+  );
+}
 
   @override
   Widget build(BuildContext context) {

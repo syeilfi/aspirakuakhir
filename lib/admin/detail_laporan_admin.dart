@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
 
-class DetailLaporanAdmin extends StatelessWidget {
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class DetailLaporanAdmin extends StatefulWidget {
   final Map<String, dynamic> data;
 
   const DetailLaporanAdmin({
@@ -8,10 +10,39 @@ class DetailLaporanAdmin extends StatelessWidget {
     required this.data,
   });
 
+  @override
+  State<DetailLaporanAdmin> createState() =>
+      _DetailLaporanAdminState();
+}
+
+class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
   static const Color biru = Color(0xFF293B95);
   static const Color biruMuda = Color(0xFF65A9C3);
   static const Color kuning = Color(0xFFFFC928);
   static const Color latar = Color(0xFFF2F7F7);
+
+  final supabase = Supabase.instance.client;
+
+  late Future<List<Map<String, dynamic>>> futureRiwayat;
+  late Future<String?> futureFoto;
+  late Future<String?> futureFotoPetugas;
+
+  @override
+  void initState() {
+    super.initState();
+
+    debugPrint('===== DETAIL PENGADUAN ADMIN =====');
+    debugPrint('ID: ${widget.data['id_pengaduan']}');
+    debugPrint('NAMA SISWA: ${widget.data['nama_siswa']}');
+    debugPrint('FOTO SISWA: ${widget.data['foto_bukti']}');
+    debugPrint('FOTO PETUGAS: ${widget.data['fotoBuktiPetugas']}');
+
+    futureRiwayat = ambilRiwayat();
+    futureFoto = ambilFoto();
+    futureFotoPetugas = ambilFotoPetugas();
+  }
+
+  Map<String, dynamic> get data => widget.data;
 
   String ambilData(String key, [String fallback = '-']) {
     final value = data[key];
@@ -24,11 +55,20 @@ class DetailLaporanAdmin extends StatelessWidget {
   }
 
   String get status {
-    final nilai = ambilData('status', 'Menunggu');
+    final nilai = ambilData(
+      'status',
+      ambilData('status_saat_ini', 'Menunggu'),
+    ).toLowerCase();
 
-    if (nilai == 'Proses') return 'Diproses';
+    if (nilai == 'proses' || nilai == 'diproses') {
+      return 'Diproses';
+    }
 
-    return nilai;
+    if (nilai == 'selesai') {
+      return 'Selesai';
+    }
+
+    return 'Menunggu';
   }
 
   Color warnaStatus() {
@@ -42,10 +82,177 @@ class DetailLaporanAdmin extends StatelessWidget {
     }
   }
 
+  String formatTanggal(dynamic nilai) {
+    if (nilai == null || nilai.toString().isEmpty) {
+      return '-';
+    }
+
+    try {
+      final tanggal = DateTime.parse(nilai.toString()).toLocal();
+
+      final hari = tanggal.day.toString().padLeft(2, '0');
+      final bulan = tanggal.month.toString().padLeft(2, '0');
+      final tahun = tanggal.year;
+
+      return '$hari-$bulan-$tahun';
+    } catch (_) {
+      return nilai.toString();
+    }
+  }
+
+  // =======================================================
+  // MEMBUAT SIGNED URL FOTO DARI STORAGE
+  // =======================================================
+
+  Future<String?> buatSignedUrl(String pathFoto) async {
+    String path = pathFoto.trim();
+
+    if (path.isEmpty || path == '-') {
+      return null;
+    }
+
+    // Jika sudah berupa URL, langsung gunakan.
+    if (path.startsWith('http://') ||
+        path.startsWith('https://')) {
+      return path;
+    }
+
+    // Hilangkan nama bucket jika ikut tersimpan di path.
+    if (path.startsWith('bukti-pengaduan/')) {
+      path = path.replaceFirst('bukti-pengaduan/', '');
+    }
+
+    path = path.replaceFirst(RegExp(r'^/'), '');
+
+    try {
+      final url = await supabase.storage
+          .from('bukti-pengaduan')
+          .createSignedUrl(path, 3600);
+
+      return url;
+    } catch (e) {
+      debugPrint('Gagal membuat signed URL: $e');
+      debugPrint('Path foto: $path');
+      return null;
+    }
+  }
+
+  // =======================================================
+  // FOTO ASLI DARI SISWA
+  // =======================================================
+
+  Future<String?> ambilFoto() async {
+    final foto = data['foto']?.toString().trim().isNotEmpty == true
+        ? data['foto'].toString().trim()
+        : data['foto_bukti']?.toString().trim() ?? '';
+
+    if (foto.isEmpty || foto == '-') {
+      debugPrint('Foto asli Siswa tidak tersedia.');
+      return null;
+    }
+
+    try {
+      final url = await buatSignedUrl(foto);
+
+      debugPrint('SIGNED URL FOTO SISWA: ${url != null}');
+      return url;
+    } catch (e) {
+      debugPrint('Gagal mengambil foto Siswa: $e');
+      return null;
+    }
+  }
+
+  // =======================================================
+  // FOTO BUKTI PENANGANAN DARI PETUGAS
+  // =======================================================
+
+  Future<String?> ambilFotoPetugas() async {
+    final fotoPetugas =
+        data['fotoBuktiPetugas']?.toString().trim().isNotEmpty == true
+            ? data['fotoBuktiPetugas'].toString().trim()
+            : data['bukti_path']?.toString().trim() ?? '';
+
+    // Jika Petugas tidak mengirim foto,
+    // tidak perlu membuat Signed URL.
+    if (fotoPetugas.isEmpty || fotoPetugas == '-') {
+      debugPrint('Petugas tidak mengirim foto bukti penanganan.');
+      return null;
+    }
+
+    try {
+      final url = await buatSignedUrl(fotoPetugas);
+
+      debugPrint('SIGNED URL FOTO PETUGAS: ${url != null}');
+      return url;
+    } catch (e) {
+      debugPrint('Gagal mengambil foto Petugas: $e');
+      return null;
+    }
+  }
+
+  // =======================================================
+  // MENGAMBIL RIWAYAT STATUS DARI DATABASE
+  // =======================================================
+
+  Future<List<Map<String, dynamic>>> ambilRiwayat() async {
+    try {
+      final idPengaduan = data['id_pengaduan'];
+
+      if (idPengaduan == null) {
+        return [];
+      }
+
+      final response = await supabase
+          .from('riwayat_pengaduan')
+          .select('status, tanggal_pengaduan, catatan')
+          .eq('id_pengaduan', idPengaduan)
+          .order('tanggal_pengaduan', ascending: true);
+
+      return List<Map<String, dynamic>>.from(response);
+    } catch (e) {
+      debugPrint('Gagal mengambil riwayat: $e');
+      rethrow;
+    }
+  }
+
+  String judulRiwayat(String nilai) {
+    final status = nilai.toLowerCase();
+
+    if (status == 'menunggu') {
+      return 'Pengaduan terkirim';
+    }
+
+    if (status == 'proses' || status == 'diproses') {
+      return 'Sedang diproses';
+    }
+
+    if (status == 'selesai') {
+      return 'Pengaduan selesai';
+    }
+
+    return nilai;
+  }
+
+  Color warnaRiwayat(String nilai) {
+    final status = nilai.toLowerCase();
+
+    if (status == 'menunggu') {
+      return const Color(0xFF42B883);
+    }
+
+    if (status == 'proses' || status == 'diproses') {
+      return biruMuda;
+    }
+
+    if (status == 'selesai') {
+      return const Color(0xFF42D65C);
+    }
+
+    return kuning;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final foto = ambilData('foto_url', ambilData('foto', ''));
-
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -69,10 +276,8 @@ class DetailLaporanAdmin extends StatelessWidget {
           ),
         ),
       ),
-
       body: Stack(
         children: [
-          // GELOMBANG DI BAGIAN BAWAH
           Positioned(
             bottom: 0,
             left: 0,
@@ -81,14 +286,32 @@ class DetailLaporanAdmin extends StatelessWidget {
               child: gelombangBawah(),
             ),
           ),
-
-          // KONTEN HALAMAN
           SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                cardInformasi(foto),
+                // MEMUAT FOTO SISWA DAN FOTO PETUGAS
+                FutureBuilder<String?>(
+                  future: futureFoto,
+                  builder: (context, snapshotFoto) {
+                    return FutureBuilder<String?>(
+                      future: futureFotoPetugas,
+                      builder: (context, snapshotPetugas) {
+                        return cardInformasi(
+                          foto: snapshotFoto.data,
+                          fotoPetugas: snapshotPetugas.data,
+                          sedangMemuatFoto:
+                              snapshotFoto.connectionState ==
+                                  ConnectionState.waiting,
+                          sedangMemuatFotoPetugas:
+                              snapshotPetugas.connectionState ==
+                                  ConnectionState.waiting,
+                        );
+                      },
+                    );
+                  },
+                ),
 
                 const SizedBox(height: 20),
 
@@ -103,7 +326,46 @@ class DetailLaporanAdmin extends StatelessWidget {
 
                 const SizedBox(height: 15),
 
-                riwayatStatus(),
+                FutureBuilder<List<Map<String, dynamic>>>(
+                  future: futureRiwayat,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState ==
+                        ConnectionState.waiting) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(20),
+                          child: CircularProgressIndicator(
+                            color: biru,
+                          ),
+                        ),
+                      );
+                    }
+
+                    if (snapshot.hasError) {
+                      return const Text(
+                        'Riwayat status gagal dimuat.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.red,
+                        ),
+                      );
+                    }
+
+                    final riwayat = snapshot.data ?? [];
+
+                    if (riwayat.isEmpty) {
+                      return const Text(
+                        'Belum ada riwayat status.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.black54,
+                        ),
+                      );
+                    }
+
+                    return riwayatStatus(riwayat);
+                  },
+                ),
               ],
             ),
           ),
@@ -112,8 +374,20 @@ class DetailLaporanAdmin extends StatelessWidget {
     );
   }
 
+  // =======================================================
   // CARD INFORMASI PENGADUAN
-  Widget cardInformasi(String foto) {
+  // =======================================================
+
+  Widget cardInformasi({
+    required String? foto,
+    required String? fotoPetugas,
+    required bool sedangMemuatFoto,
+    required bool sedangMemuatFotoPetugas,
+  }) {
+    final bool adaFotoPetugas =
+        data['fotoBuktiPetugas']?.toString().trim().isNotEmpty == true ||
+        data['bukti_path']?.toString().trim().isNotEmpty == true;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(15),
@@ -134,7 +408,7 @@ class DetailLaporanAdmin extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // JUDUL DAN STATUS
+          // IDENTITAS PENGADUAN
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -148,9 +422,7 @@ class DetailLaporanAdmin extends StatelessWidget {
                   ),
                 ),
               ),
-
               const SizedBox(width: 7),
-
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
@@ -174,10 +446,27 @@ class DetailLaporanAdmin extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          barisInformasi('Nama Siswa', ambilData('nama_siswa')),
-          barisInformasi('Kategori', ambilData('kategori')),
-          barisInformasi('Lokasi', ambilData('lokasi')),
-          barisInformasi('Tanggal', ambilData('tanggal')),
+          barisInformasi(
+            'Nama Siswa',
+            ambilData('nama_siswa'),
+          ),
+
+          barisInformasi(
+            'Kategori',
+            ambilData('kategori'),
+          ),
+
+          barisInformasi(
+            'Lokasi',
+            ambilData('lokasi'),
+          ),
+
+          barisInformasi(
+            'Tanggal',
+            formatTanggal(
+              data['tanggal'] ?? data['tanggal_pengaduan'],
+            ),
+          ),
 
           const SizedBox(height: 12),
 
@@ -206,8 +495,9 @@ class DetailLaporanAdmin extends StatelessWidget {
 
           const SizedBox(height: 15),
 
+          // FOTO ASLI SISWA
           const Text(
-            'Foto / Bukti',
+            'Foto Pengaduan Siswa',
             style: TextStyle(
               color: biru,
               fontSize: 11,
@@ -217,42 +507,90 @@ class DetailLaporanAdmin extends StatelessWidget {
 
           const SizedBox(height: 8),
 
-          Container(
-            width: 150,
-            height: 110,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE2E8E8),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: foto.isEmpty
-                ? const Center(
-                    child: Icon(
-                      Icons.image_outlined,
-                      color: biruMuda,
-                      size: 35,
-                    ),
-                  )
-                : Image.network(
-                    foto,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return const Center(
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          color: biruMuda,
-                          size: 35,
-                        ),
-                      );
-                    },
-                  ),
+          tampilanFoto(
+            foto,
+            sedangMemuat: sedangMemuatFoto,
           ),
+
+          // FOTO BUKTI PETUGAS
+          // BAGIAN INI HANYA MUNCUL JIKA ADA PATH FOTO
+          if (adaFotoPetugas) ...[
+            const SizedBox(height: 16),
+
+            const Text(
+              'Foto Bukti Penanganan',
+              style: TextStyle(
+                color: biru,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
+            tampilanFoto(
+              fotoPetugas,
+              sedangMemuat: sedangMemuatFotoPetugas,
+            ),
+          ],
         ],
       ),
     );
   }
 
+  // =======================================================
+  // TAMPILAN FOTO
+  // =======================================================
+
+  Widget tampilanFoto(
+    String? foto, {
+    required bool sedangMemuat,
+  }) {
+    return Container(
+      width: 150,
+      height: 110,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE2E8E8),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: sedangMemuat
+          ? const Center(
+              child: CircularProgressIndicator(
+                color: biru,
+                strokeWidth: 2,
+              ),
+            )
+          : foto == null
+              ? const Center(
+                  child: Icon(
+                    Icons.image_outlined,
+                    color: biruMuda,
+                    size: 35,
+                  ),
+                )
+              : Image.network(
+                  foto,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    debugPrint('Gagal menampilkan foto: $error');
+
+                    return const Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        color: biruMuda,
+                        size: 35,
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+
+  // =======================================================
   // BARIS INFORMASI
+  // =======================================================
+
   Widget barisInformasi(String label, String isi) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -269,14 +607,11 @@ class DetailLaporanAdmin extends StatelessWidget {
               ),
             ),
           ),
-
           const Text(
             ':',
             style: TextStyle(fontSize: 10),
           ),
-
           const SizedBox(width: 8),
-
           Expanded(
             child: Text(
               isi,
@@ -291,66 +626,11 @@ class DetailLaporanAdmin extends StatelessWidget {
     );
   }
 
-  // DATA RIWAYAT BERDASARKAN STATUS
-  // HANYA JUDUL DAN TANGGAL
-  List<Map<String, dynamic>> dataRiwayat() {
-    final hasil = <Map<String, dynamic>>[
-      {
-        'judul': 'Pengaduan terkirim',
-        'tanggal': ambilData('tanggal'),
-        'warna': const Color(0xFF42B883),
-      },
-    ];
+  // =======================================================
+  // RIWAYAT STATUS DARI DATABASE
+  // =======================================================
 
-    if (status == 'Menunggu') {
-      hasil.add({
-        'judul': 'Menunggu penanganan',
-        'tanggal': ambilData(
-          'tanggal_verifikasi',
-          'Menunggu',
-        ),
-        'warna': kuning,
-      });
-    }
-
-    if (status == 'Diproses' || status == 'Selesai') {
-      hasil.add({
-        'judul': 'Menunggu penanganan',
-        'tanggal': ambilData(
-          'tanggal_penugasan',
-          'Informasi belum tersedia',
-        ),
-        'warna': kuning,
-      });
-
-      hasil.add({
-        'judul': 'Sedang diproses',
-        'tanggal': ambilData(
-          'tanggal_diproses',
-          'Informasi belum tersedia',
-        ),
-        'warna': biruMuda,
-      });
-    }
-
-    if (status == 'Selesai') {
-      hasil.add({
-        'judul': 'Pengaduan selesai',
-        'tanggal': ambilData(
-          'tanggal_selesai',
-          'Informasi belum tersedia',
-        ),
-        'warna': const Color(0xFF42B883),
-      });
-    }
-
-    return hasil;
-  }
-
-  // RIWAYAT STATUS
-  Widget riwayatStatus() {
-    final riwayat = dataRiwayat();
-
+  Widget riwayatStatus(List<Map<String, dynamic>> riwayat) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(15),
@@ -368,10 +648,12 @@ class DetailLaporanAdmin extends StatelessWidget {
             final item = riwayat[index];
             final terakhir = index == riwayat.length - 1;
 
+            final statusRiwayat =
+                item['status']?.toString() ?? 'Status';
+
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // TITIK DAN GARIS TIMELINE
                 SizedBox(
                   width: 18,
                   child: Column(
@@ -380,11 +662,10 @@ class DetailLaporanAdmin extends StatelessWidget {
                         width: 10,
                         height: 10,
                         decoration: BoxDecoration(
-                          color: item['warna'] as Color,
+                          color: warnaRiwayat(statusRiwayat),
                           shape: BoxShape.circle,
                         ),
                       ),
-
                       if (!terakhir)
                         Container(
                           width: 2,
@@ -397,7 +678,6 @@ class DetailLaporanAdmin extends StatelessWidget {
 
                 const SizedBox(width: 8),
 
-                // JUDUL DAN TANGGAL SAJA
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 17),
@@ -406,7 +686,7 @@ class DetailLaporanAdmin extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            item['judul'] as String,
+                            judulRiwayat(statusRiwayat),
                             style: const TextStyle(
                               color: biru,
                               fontSize: 10,
@@ -414,11 +694,11 @@ class DetailLaporanAdmin extends StatelessWidget {
                             ),
                           ),
                         ),
-
                         const SizedBox(width: 5),
-
                         Text(
-                          item['tanggal'] as String,
+                          formatTanggal(
+                            item['tanggal_pengaduan'],
+                          ),
                           textAlign: TextAlign.right,
                           style: const TextStyle(
                             fontSize: 8,
@@ -437,7 +717,10 @@ class DetailLaporanAdmin extends StatelessWidget {
     );
   }
 
+  // =======================================================
   // GELOMBANG BAWAH
+  // =======================================================
+
   Widget gelombangBawah() {
     return SizedBox(
       height: 55,
@@ -449,7 +732,6 @@ class DetailLaporanAdmin extends StatelessWidget {
               color: const Color(0xFF65A9C3),
             ),
           ),
-
           ClipPath(
             clipper: GelombangPertama(),
             child: Container(
@@ -462,7 +744,10 @@ class DetailLaporanAdmin extends StatelessWidget {
   }
 }
 
+// =======================================================
 // CLIPPER GELOMBANG
+// =======================================================
+
 class GelombangPertama extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {

@@ -33,6 +33,9 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
   String kelas = '-';
   String email = '-';
 
+  // URL FOTO PROFIL
+  String? fotoProfilUrl;
+
   bool sedangMemuat = true;
   String? pesanError;
 
@@ -65,12 +68,29 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
 
       final idAkun = dataAkun['id_akun'];
 
-      // AMBIL DATA SISWA
+      // AMBIL DATA SISWA TERMASUK FOTO PROFIL
       final dataSiswa = await supabase
           .from('siswa')
-          .select('id_siswa, nama_siswa, nisn, email, id_kelas')
+          .select(
+            'id_siswa, nama_siswa, nisn, email, id_kelas, foto_profil',
+          )
           .eq('id_akun', idAkun)
           .single();
+
+      // AMBIL FOTO PROFIL DARI STORAGE
+      String? urlFoto;
+
+      final pathFoto = dataSiswa['foto_profil']?.toString();
+
+      if (pathFoto != null && pathFoto.isNotEmpty) {
+        try {
+          urlFoto = await supabase.storage
+              .from('foto-profil')
+              .createSignedUrl(pathFoto, 3600);
+        } catch (e) {
+          debugPrint('Gagal mengambil foto profil: $e');
+        }
+      }
 
       // AMBIL DATA KELAS DAN JURUSAN
       String namaKelas = '-';
@@ -95,7 +115,6 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
               ? (dataJurusan['nama_jurusan'] ?? '').toString()
               : '';
 
-          // GABUNGKAN TINGKAT + JURUSAN + ROMBEL
           namaKelas = formatNamaKelas(
             tingkat,
             namaRombel,
@@ -112,6 +131,7 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
         username = dataAkun['username']?.toString() ?? '-';
         nisn = dataSiswa['nisn']?.toString() ?? '-';
         kelas = namaKelas;
+        fotoProfilUrl = urlFoto;
 
         email = (dataSiswa['email'] ??
                 dataAkun['email'] ??
@@ -125,6 +145,7 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
       debugPrint('Profil siswa berhasil dimuat.');
       debugPrint('Nama siswa: $nama');
       debugPrint('Kelas siswa: $kelas');
+      debugPrint('Foto profil: $fotoProfilUrl');
     } catch (e) {
       debugPrint('Gagal mengambil profil siswa: $e');
 
@@ -137,7 +158,7 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
     }
   }
 
-  // MENGGABUNGKAN TINGKAT + JURUSAN + NAMA KELAS
+  // FORMAT NAMA KELAS
   String formatNamaKelas(
     String tingkat,
     String namaRombel,
@@ -306,36 +327,17 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
               shape: BoxShape.circle,
             ),
             child: ClipOval(
-              child: Stack(
-                children: [
-                  Positioned(
-                    left: 23,
-                    top: 12,
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFC8C9CB),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 10,
-                    top: 49,
-                    child: Container(
-                      width: 56,
-                      height: 42,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFC8C9CB),
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.elliptical(28, 21),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: fotoProfilUrl != null
+                  ? Image.network(
+                      fotoProfilUrl!,
+                      width: 76,
+                      height: 76,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return _buildAvatarDefault();
+                      },
+                    )
+                  : _buildAvatarDefault(),
             ),
           ),
 
@@ -370,6 +372,40 @@ class _ProfilSiswaState extends State<ProfilSiswa> {
           ),
         ],
       ),
+    );
+  }
+
+  // FOTO DEFAULT JIKA BELUM ADA FOTO
+  Widget _buildAvatarDefault() {
+    return Stack(
+      children: [
+        Positioned(
+          left: 23,
+          top: 12,
+          child: Container(
+            width: 30,
+            height: 30,
+            decoration: const BoxDecoration(
+              color: Color(0xFFC8C9CB),
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        Positioned(
+          left: 10,
+          top: 49,
+          child: Container(
+            width: 56,
+            height: 42,
+            decoration: const BoxDecoration(
+              color: Color(0xFFC8C9CB),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.elliptical(28, 21),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

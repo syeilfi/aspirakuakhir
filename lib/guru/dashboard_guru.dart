@@ -1,4 +1,6 @@
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'daftar_tugas.dart';
 import 'notifikasi_guru.dart';
@@ -15,7 +17,7 @@ class DashboardGuru extends StatefulWidget {
 class _PetugasDashboardPageState extends State<DashboardGuru> {
   int _currentIndex = 0;
 
-  // ====== WARNA (diambil dari desain) ======
+  // ====== WARNA ======
   static const Color navy = Color(0xFF243A9B);
   static const Color navyButton = Color(0xFF223592);
   static const Color teal = Color(0xFF5B9DB8);
@@ -35,6 +37,18 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
   static const Color doneIcon = Color(0xFF00D707);
   static const Color doneText = Color(0xFF00D707);
 
+  final supabase = Supabase.instance.client;
+
+  // ====== DATA GURU ======
+  String namaGuru = 'Guru';
+  String? fotoProfilUrl;
+
+  int jumlahMenunggu = 0;
+  int jumlahProses = 0;
+  int jumlahSelesai = 0;
+
+  bool sedangMemuat = true;
+
   List<BoxShadow> get _shadow => [
         BoxShadow(
           color: Colors.black.withOpacity(0.25),
@@ -44,114 +58,303 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
       ];
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 40, 16, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 32),
-              _buildBanner(),
-              const SizedBox(height: 32),
-              Padding(
-                padding: const EdgeInsets.only(left: 5),
-                child: Text(
-                  'Status Laporan',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: navy,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 28),
-              _buildStatusRow(),
-              const SizedBox(height: 43),
-              _buildTaskButton(),
-            ],
-          ),
-        ),
-      ),
-      bottomNavigationBar: _buildBottomNav(),
-    );
+  void initState() {
+    super.initState();
+    _muatDashboard();
   }
 
-  /// [filter]: 0 = Ditugaskan, 1 = Proses, 2 = Selesai
+  // =======================================================
+  // MENGAMBIL DATA DASHBOARD SESUAI AKUN GURU YANG LOGIN
+  // =======================================================
+
+  Future<void> _muatDashboard() async {
+    if (!mounted) return;
+
+    // CEK LOGIN SEBELUM MEMUAT DATA
+    final user = supabase.auth.currentUser;
+
+    debugPrint('========== CEK DASHBOARD GURU ==========');
+    debugPrint('1. USER LOGIN: ${user?.id}');
+
+    // Jika pengguna sudah logout, jangan menjalankan query.
+    // Ini mencegah error USER LOGIN NULL dan SnackBar gagal.
+    if (user == null) {
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+        namaGuru = 'Guru';
+        fotoProfilUrl = null;
+        jumlahMenunggu = 0;
+        jumlahProses = 0;
+        jumlahSelesai = 0;
+      });
+
+      debugPrint('Dashboard dilewati karena pengguna sudah logout.');
+      debugPrint('========================================');
+      return;
+    }
+
+    setState(() {
+      sedangMemuat = true;
+    });
+
+    try {
+      // ===================================================
+      // MENGAMBIL DATA AKUN
+      // ===================================================
+
+      final akun = await supabase
+          .from('akun')
+          .select('id_akun, username, auth_user_id')
+          .eq('auth_user_id', user.id)
+          .maybeSingle();
+
+      debugPrint('2. DATA AKUN: $akun');
+
+      if (akun == null) {
+        throw Exception('Data akun tidak ditemukan.');
+      }
+
+      // ===================================================
+      // MENGAMBIL DATA PETUGAS TERMASUK FOTO PROFIL
+      // ===================================================
+
+      final petugas = await supabase
+          .from('petugas')
+          .select('id_petugas, nama_petugas, id_akun, foto_profil')
+          .eq('id_akun', akun['id_akun'])
+          .maybeSingle();
+
+      debugPrint('3. DATA PETUGAS: $petugas');
+
+      if (petugas == null) {
+        throw Exception('Data petugas tidak ditemukan.');
+      }
+
+      final idPetugas = petugas['id_petugas'];
+
+      final nama = petugas['nama_petugas']?.toString() ?? 'Guru';
+
+      // ===================================================
+      // MENGAMBIL FOTO PROFIL DARI STORAGE
+      // ===================================================
+
+      String? urlFoto;
+
+      final pathFoto = petugas['foto_profil']?.toString();
+
+      if (pathFoto != null && pathFoto.isNotEmpty) {
+        try {
+          urlFoto = await supabase.storage
+              .from('foto-profil')
+              .createSignedUrl(pathFoto, 3600);
+
+          debugPrint('4. URL FOTO GURU: $urlFoto');
+        } catch (e) {
+          debugPrint('Gagal mengambil foto profil Guru: $e');
+          urlFoto = null;
+        }
+      }
+
+      // ===================================================
+      // MENGAMBIL PENUGASAN MILIK GURU YANG LOGIN
+      // ===================================================
+
+      final dataTugas = await supabase
+          .from('penugasan')
+          .select('''
+            id_penugasan,
+            id_pengaduan,
+            id_petugas,
+            status_penugasan,
+            pengaduan (
+              status_saat_ini
+            )
+          ''')
+          .eq('id_petugas', idPetugas);
+
+      debugPrint('5. JUMLAH TUGAS: ${dataTugas.length}');
+      debugPrint('6. DATA TUGAS: $dataTugas');
+
+      // ===================================================
+      // MENGHITUNG STATUS PENUGASAN
+      // ===================================================
+
+      int menunggu = 0;
+      int proses = 0;
+      int selesai = 0;
+
+      for (final tugas in dataTugas) {
+        final statusPenugasan = tugas['status_penugasan']
+                ?.toString()
+                .trim()
+                .toLowerCase() ??
+            '';
+
+        if (statusPenugasan == 'ditugaskan') {
+          // Tugas baru hanya muncul pada notifikasi.
+          continue;
+        } else if (statusPenugasan == 'menunggu') {
+          menunggu++;
+        } else if (statusPenugasan == 'proses' ||
+            statusPenugasan == 'diproses') {
+          proses++;
+        } else if (statusPenugasan == 'selesai') {
+          selesai++;
+        }
+      }
+
+      // ===================================================
+      // MENAMPILKAN HASIL
+      // ===================================================
+
+      if (!mounted) return;
+
+      setState(() {
+        namaGuru = nama;
+        fotoProfilUrl = urlFoto;
+
+        jumlahMenunggu = menunggu;
+        jumlahProses = proses;
+        jumlahSelesai = selesai;
+
+        sedangMemuat = false;
+      });
+
+      debugPrint('7. HASIL AKHIR:');
+      debugPrint('Menunggu: $menunggu');
+      debugPrint('Proses: $proses');
+      debugPrint('Selesai: $selesai');
+      debugPrint('Foto profil: $fotoProfilUrl');
+      debugPrint('========================================');
+    } catch (e, stackTrace) {
+      debugPrint('ERROR DASHBOARD: $e');
+      debugPrint('$stackTrace');
+
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+      });
+
+      // Jika ternyata pengguna logout ketika query berjalan,
+      // jangan tampilkan notifikasi gagal memuat data.
+      if (supabase.auth.currentUser == null) {
+        debugPrint('Query dihentikan karena sesi login sudah berakhir.');
+        return;
+      }
+
+      // Notifikasi hanya muncul jika memang terjadi kegagalan
+      // ketika sesi pengguna masih aktif.
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memuat data dashboard: $e'),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
+  }
+
+  // =======================================================
+  // NAVIGASI
+  // =======================================================
+
+  /// filter: 0 = Menunggu, 1 = Proses, 2 = Selesai
   void _openDaftarTugas({int filter = 0}) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        settings: const RouteSettings(name: '/petugas/daftar-tugas'),
+        settings: const RouteSettings(
+          name: '/petugas/daftar-tugas',
+        ),
         builder: (_) => DaftarTugas(filterAwal: filter),
       ),
-    );
+    ).then((_) {
+      if (!mounted) return;
+      _muatDashboard();
+    });
   }
 
   void _openProfil() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const ProfilGuru()),
-    );
+      MaterialPageRoute(
+        builder: (_) => const ProfilGuru(),
+      ),
+    ).then((_) {
+      if (!mounted) return;
+      _muatDashboard();
+    });
   }
 
   void _openNotifikasi() {
     Navigator.push(
       context,
       MaterialPageRoute(
-        settings: const RouteSettings(name: '/petugas/notifikasi'),
+        settings: const RouteSettings(
+          name: '/petugas/notifikasi',
+        ),
         builder: (_) => const PetugasNotifikasiPage(),
       ),
-    );
+    ).then((_) {
+      if (!mounted) return;
+      _muatDashboard();
+    });
   }
 
   // ================= HEADER =================
+
   Widget _buildHeader() {
     return Row(
       children: [
         const SizedBox(width: 2),
-        // Avatar: lingkaran outline + orang
+
+        // FOTO PROFIL GURU
         Container(
-          width: 34,
-          height: 34,
+          width: 38,
+          height: 38,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: navy, width: 2.5),
+            border: Border.all(
+              color: navy,
+              width: 2.5,
+            ),
+            color: const Color(0xFFE8EDF5),
           ),
           child: ClipOval(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                const Positioned(
-                  top: 5,
-                  child: Icon(Icons.person, size: 24, color: navy),
-                ),
-                const Positioned(
-                  bottom: -6,
-                  child: Icon(Icons.person, size: 24, color: navy),
-                ),
-              ],
-            ),
+            child: fotoProfilUrl != null
+                ? Image.network(
+                    fotoProfilUrl!,
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return _buildFotoDefault();
+                    },
+                  )
+                : _buildFotoDefault(),
           ),
         ),
+
         const SizedBox(width: 18),
+
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Hallo, Guru',
-                style: TextStyle(
+                'Hallo, $namaGuru',
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: navy,
                   height: 1.2,
                 ),
               ),
-              Text(
+              const Text(
                 'SMK Negeri 8 Malang',
                 style: TextStyle(
                   fontSize: 14,
@@ -163,18 +366,33 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
             ],
           ),
         ),
+
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _openNotifikasi,
-          child: const Icon(Icons.notifications_active,
-              size: 30, color: blueIcon),
+          child: const Icon(
+            Icons.notifications_active,
+            size: 30,
+            color: blueIcon,
+          ),
         ),
+
         const SizedBox(width: 4),
       ],
     );
   }
 
+  // FOTO DEFAULT
+  Widget _buildFotoDefault() {
+    return const Icon(
+      Icons.account_circle_outlined,
+      size: 28,
+      color: navy,
+    );
+  }
+
   // ================= BANNER =================
+
   Widget _buildBanner() {
     return Container(
       width: double.infinity,
@@ -188,7 +406,7 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          const Text(
             'Semangat hari ini!',
             style: TextStyle(
               fontSize: 16,
@@ -197,7 +415,7 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
+          const Text(
             'Setiap langkah kecil\nmembantu perubahan kecil',
             style: TextStyle(
               fontSize: 11,
@@ -212,29 +430,34 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
   }
 
   // ================= STATUS =================
+
   Widget _buildStatusRow() {
     return LayoutBuilder(
       builder: (context, constraints) {
         final cardW = constraints.maxWidth * 0.29;
         final cardH = cardW * 1.1;
+
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // Menunggu -> Daftar Tugas, filter Ditugaskan
+            // MENUNGGU
             _statusCard(
               w: cardW,
               h: cardH,
               bg: cardBlue,
               iconBg: waitIcon,
               glyphColor: cardBlue,
-              icon: Icons.access_time_filled,
+              icon: Icons.assignment_turned_in,
               label: 'Menunggu',
               labelColor: waitText,
-              count: '12',
-              labelSize: 16,
+              count: sedangMemuat
+                  ? '...'
+                  : jumlahMenunggu.toString(),
+              labelSize: 14,
               onTap: () => _openDaftarTugas(filter: 0),
             ),
-            // Proses -> Daftar Tugas, filter Proses
+
+            // PROSES
             _statusCard(
               w: cardW,
               h: cardH,
@@ -244,11 +467,14 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
               icon: Icons.access_time_filled,
               label: 'Proses',
               labelColor: procText,
-              count: '5',
+              count: sedangMemuat
+                  ? '...'
+                  : jumlahProses.toString(),
               labelSize: 16,
               onTap: () => _openDaftarTugas(filter: 1),
             ),
-            // Selesai -> Daftar Tugas, filter Selesai
+
+            // SELESAI
             _statusCard(
               w: cardW,
               h: cardH,
@@ -258,7 +484,9 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
               icon: Icons.person,
               label: 'Selesai',
               labelColor: doneText,
-              count: '6',
+              count: sedangMemuat
+                  ? '...'
+                  : jumlahSelesai.toString(),
               labelSize: 16,
               onTap: () => _openDaftarTugas(filter: 2),
             ),
@@ -298,8 +526,15 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
             Container(
               width: 32,
               height: 32,
-              decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
-              child: Icon(icon, size: 20, color: glyphColor),
+              decoration: BoxDecoration(
+                color: iconBg,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                size: 20,
+                color: glyphColor,
+              ),
             ),
             const SizedBox(height: 7),
             Text(
@@ -327,6 +562,7 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
   }
 
   // ================= BUTTON =================
+
   Widget _buildTaskButton() {
     return Container(
       width: double.infinity,
@@ -341,7 +577,7 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: () => _openDaftarTugas(),
-          child: Center(
+          child: const Center(
             child: Text(
               'Lihat Daftar Tugas',
               style: TextStyle(
@@ -357,12 +593,15 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
   }
 
   // ================= BOTTOM NAV =================
+
   Widget _buildBottomNav() {
     return Container(
       height: 84,
       decoration: BoxDecoration(
         color: const Color(0xFFFCFAF7),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(14),
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.15),
@@ -383,16 +622,21 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
     );
   }
 
-  Widget _navItem(int index, IconData icon, double size, Color color) {
+  Widget _navItem(
+    int index,
+    IconData icon,
+    double size,
+    Color color,
+  ) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (index == 1) {
-          _openDaftarTugas(); // tab tugas
+          _openDaftarTugas();
         } else if (index == 2) {
-          _openNotifikasi(); // tab notifikasi
+          _openNotifikasi();
         } else if (index == 3) {
-          _openProfil(); // tab profil
+          _openProfil();
         } else {
           setState(() => _currentIndex = index);
         }
@@ -400,8 +644,51 @@ class _PetugasDashboardPageState extends State<DashboardGuru> {
       child: SizedBox(
         width: 60,
         height: 60,
-        child: Icon(icon, size: size, color: color),
+        child: Icon(
+          icon,
+          size: size,
+          color: color,
+        ),
       ),
+    );
+  }
+
+  // ================= BUILD =================
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 40, 16, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildHeader(),
+              const SizedBox(height: 32),
+              _buildBanner(),
+              const SizedBox(height: 32),
+              const Padding(
+                padding: EdgeInsets.only(left: 5),
+                child: Text(
+                  'Status Laporan',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: navy,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 28),
+              _buildStatusRow(),
+              const SizedBox(height: 43),
+              _buildTaskButton(),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: _buildBottomNav(),
     );
   }
 }

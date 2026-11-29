@@ -15,7 +15,12 @@ class DataPengaduan {
   final String deskripsi;
   final String pengirim;
   final String tanggapan;
+
+  // Foto asli dari Siswa
   final String foto;
+
+  // Foto bukti penanganan dari Petugas
+  final String fotoBuktiPetugas;
 
   const DataPengaduan({
     required this.judul,
@@ -27,6 +32,7 @@ class DataPengaduan {
     required this.pengirim,
     required this.tanggapan,
     required this.foto,
+    this.fotoBuktiPetugas = '',
   });
 }
 
@@ -43,31 +49,44 @@ class DetailPengaduan extends StatefulWidget {
 }
 
 class _DetailPengaduanState extends State<DetailPengaduan> {
+  // FOTO ASLI SISWA
   String? fotoUrl;
   bool loadingFoto = false;
   bool gagalMemuatFoto = false;
 
+  // FOTO BUKTI PETUGAS
+  String? fotoBuktiPetugasUrl;
+  bool loadingFotoPetugas = false;
+  bool gagalMemuatFotoPetugas = false;
+
   @override
   void initState() {
     super.initState();
+
     buatSignedUrl();
+    buatSignedUrlFotoPetugas();
   }
 
-  // MEMBUAT SIGNED URL UNTUK FOTO DARI STORAGE PRIVATE
+  // =======================================================
+  // SIGNED URL FOTO ASLI SISWA
+  // =======================================================
+
   Future<void> buatSignedUrl() async {
     final String pathFoto = widget.data.foto.trim();
 
-    if (pathFoto.isEmpty) {
-      return;
-    }
+    if (pathFoto.isEmpty) return;
 
-    // Jika sudah berupa URL, langsung gunakan.
     if (pathFoto.startsWith('http')) {
+      if (!mounted) return;
+
       setState(() {
         fotoUrl = pathFoto;
       });
+
       return;
     }
+
+    if (!mounted) return;
 
     setState(() {
       loadingFoto = true;
@@ -76,7 +95,6 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
     try {
       String path = pathFoto;
 
-      // Menghapus nama bucket jika ikut tersimpan di path.
       if (path.startsWith('bukti-pengaduan/')) {
         path = path.replaceFirst('bukti-pengaduan/', '');
       }
@@ -104,6 +122,67 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
       });
     }
   }
+
+  // =======================================================
+  // SIGNED URL FOTO BUKTI PETUGAS
+  // =======================================================
+
+  Future<void> buatSignedUrlFotoPetugas() async {
+    final String pathFoto =
+        widget.data.fotoBuktiPetugas.trim();
+
+    if (pathFoto.isEmpty) return;
+
+    if (pathFoto.startsWith('http')) {
+      if (!mounted) return;
+
+      setState(() {
+        fotoBuktiPetugasUrl = pathFoto;
+      });
+
+      return;
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      loadingFotoPetugas = true;
+    });
+
+    try {
+      String path = pathFoto;
+
+      if (path.startsWith('bukti-pengaduan/')) {
+        path = path.replaceFirst('bukti-pengaduan/', '');
+      }
+
+      path = path.replaceFirst(RegExp(r'^/'), '');
+
+      final String url = await Supabase.instance.client.storage
+          .from('bukti-pengaduan')
+          .createSignedUrl(path, 3600);
+
+      if (!mounted) return;
+
+      setState(() {
+        fotoBuktiPetugasUrl = url;
+        loadingFotoPetugas = false;
+      });
+    } catch (e) {
+      debugPrint('Gagal memuat foto bukti Petugas: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        loadingFotoPetugas = false;
+        gagalMemuatFotoPetugas = true;
+      });
+    }
+  }
+
+  // =======================================================
+  // BUILD
+  // =======================================================
 
   @override
   Widget build(BuildContext context) {
@@ -213,7 +292,8 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
                             ),
                             decoration: BoxDecoration(
                               color: warnaStatus,
-                              borderRadius: BorderRadius.circular(15),
+                              borderRadius:
+                                  BorderRadius.circular(15),
                             ),
                             child: Text(
                               data.status,
@@ -256,9 +336,9 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
 
                       const SizedBox(height: 14),
 
-                      // FOTO BUKTI
+                      // FOTO ASLI SISWA
                       Text(
-                        'Foto Bukti:',
+                        'Foto Pengaduan:',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -273,7 +353,29 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
                         child: _tampilanFoto(),
                       ),
 
-                      const SizedBox(height: 15),
+                      const SizedBox(height: 18),
+
+                      // FOTO BUKTI PETUGAS
+                      // HANYA MUNCUL JIKA PATH FOTO TERSEDIA
+                      if (data.fotoBuktiPetugas.trim().isNotEmpty) ...[
+                        Text(
+                          'Foto Bukti Penanganan:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: biru,
+                          ),
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: _tampilanFotoPetugas(),
+                        ),
+
+                        const SizedBox(height: 18),
+                      ],
 
                       barisInformasi(
                         'Dikirim Oleh:',
@@ -303,7 +405,8 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
@@ -349,60 +452,112 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
     );
   }
 
-  // TAMPILAN FOTO
+  // =======================================================
+  // TAMPILAN FOTO ASLI SISWA
+  // =======================================================
+
   Widget _tampilanFoto() {
     if (widget.data.foto.trim().isEmpty) {
-      return Container(
-        height: 120,
-        width: 150,
-        color: AppColors.hijauKebiruan,
-        child: const Icon(Icons.image_not_supported_outlined),
+      return _placeholderFoto(
+        'Belum ada foto pengaduan',
       );
     }
 
     if (loadingFoto) {
-      return Container(
-        height: 120,
-        width: 150,
-        color: AppColors.hijauKebiruan,
-        child: const Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
+      return _loadingFoto();
     }
 
     if (gagalMemuatFoto || fotoUrl == null) {
-      return Container(
-        height: 120,
-        width: 150,
-        color: AppColors.hijauKebiruan,
-        child: const Icon(
-          Icons.broken_image_outlined,
-          size: 35,
-        ),
-      );
+      return _errorFoto();
     }
 
     return Image.network(
       fotoUrl!,
-      height: 120,
-      width: 150,
+      height: 160,
+      width: 200,
       fit: BoxFit.cover,
       errorBuilder: (context, error, stackTrace) {
-        return Container(
-          height: 120,
-          width: 150,
-          color: AppColors.hijauKebiruan,
-          child: const Icon(
-            Icons.broken_image_outlined,
-            size: 35,
-          ),
-        );
+        return _errorFoto();
       },
     );
   }
 
+  // =======================================================
+  // TAMPILAN FOTO BUKTI PETUGAS
+  // =======================================================
+
+  Widget _tampilanFotoPetugas() {
+    if (loadingFotoPetugas) {
+      return _loadingFoto();
+    }
+
+    if (gagalMemuatFotoPetugas ||
+        fotoBuktiPetugasUrl == null) {
+      return _errorFoto();
+    }
+
+    return Image.network(
+      fotoBuktiPetugasUrl!,
+      height: 160,
+      width: 200,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) {
+        return _errorFoto();
+      },
+    );
+  }
+
+  // =======================================================
+  // WIDGET BANTUAN FOTO
+  // =======================================================
+
+  Widget _placeholderFoto(String pesan) {
+    return Container(
+      height: 120,
+      width: 200,
+      color: AppColors.hijauKebiruan,
+      alignment: Alignment.center,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Text(
+          pesan,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 10,
+            color: Colors.black54,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _loadingFoto() {
+    return Container(
+      height: 120,
+      width: 200,
+      color: AppColors.hijauKebiruan,
+      child: const Center(
+        child: CircularProgressIndicator(),
+      ),
+    );
+  }
+
+  Widget _errorFoto() {
+    return Container(
+      height: 120,
+      width: 200,
+      color: AppColors.hijauKebiruan,
+      child: const Icon(
+        Icons.broken_image_outlined,
+        size: 35,
+      ),
+    );
+  }
+
+  // =======================================================
   // BARIS INFORMASI DETAIL
+  // =======================================================
+
   Widget barisInformasi(
     String judul,
     String isi,

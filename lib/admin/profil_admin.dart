@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'dashboard_admin.dart';
 import 'daftar_pengaduan.dart';
@@ -7,18 +8,15 @@ import 'notifikasi_admin.dart';
 import 'widgets/bottom_nav_admin.dart';
 import 'package:aspiraku/screens/siswa/konfirmasi_logout.dart';
 
-/// Halaman Profil (Admin)
-class ProfilAdmin extends StatelessWidget {
+/// Halaman Profil Admin
+class ProfilAdmin extends StatefulWidget {
   const ProfilAdmin({super.key});
 
-  // DATA ADMIN
-  static const String nama = 'Admin';
-  static const String peran = 'Administrator';
-  static const String username = 'Admin';
-  static const String email = 'admin@sekolah.ch.id';
-  static const String nip = '2345678911098';
-  static const String jabatan = 'Administrator';
+  @override
+  State<ProfilAdmin> createState() => _ProfilAdminState();
+}
 
+class _ProfilAdminState extends State<ProfilAdmin> {
   // WARNA
   static const Color navy = Color(0xFF243A9B);
   static const Color blue = Color(0xFF3368A0);
@@ -28,55 +26,147 @@ class ProfilAdmin extends StatelessWidget {
   static const Color textDark = Color(0xFF333333);
   static const Color iconCircle = Color(0xFF7FB1DB);
 
+  // DATA ADMIN DARI SUPABASE
+  String nama = '-';
+  String peran = 'Administrator';
+  String username = '-';
+  String email = '-';
+  String nip = '-';
+  String jabatan = '-';
+
+  bool loading = true;
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _muatProfil();
+  }
+
+  // ================= AMBIL DATA ADMIN =================
+  Future<void> _muatProfil() async {
+    try {
+      setState(() {
+        loading = true;
+        errorMessage = null;
+      });
+
+      final supabase = Supabase.instance.client;
+      final user = supabase.auth.currentUser;
+
+      if (user == null) {
+        throw Exception(
+          'Sesi login tidak ditemukan. Silakan login kembali.',
+        );
+      }
+
+      // 1. Ambil akun berdasarkan pengguna yang sedang login
+      final akun = await supabase
+          .from('akun')
+          .select('id_akun, username, email, role')
+          .eq('auth_user_id', user.id)
+          .maybeSingle();
+
+      if (akun == null) {
+        throw Exception('Data akun Admin tidak ditemukan.');
+      }
+
+      // Pastikan akun yang login adalah Admin
+      final role = (akun['role'] ?? '').toString().toLowerCase();
+
+      if (role != 'admin') {
+        throw Exception('Akun ini bukan akun Administrator.');
+      }
+
+      final idAkun = akun['id_akun'];
+
+      // 2. Ambil data Admin berdasarkan id_akun
+      final admin = await supabase
+          .from('admin')
+          .select('id_admin, nama_admin, nip, jabatan, email')
+          .eq('id_akun', idAkun)
+          .maybeSingle();
+
+      if (admin == null) {
+        throw Exception('Data Admin tidak ditemukan.');
+      }
+
+      if (!mounted) return;
+
+      // 3. Masukkan data Supabase ke tampilan
+      setState(() {
+        nama = (admin['nama_admin'] ?? '-').toString();
+        username = (akun['username'] ?? '-').toString();
+
+        // Email utama diambil dari tabel akun.
+        // Jika kosong, gunakan email dari tabel admin.
+        final emailAkun = (akun['email'] ?? '').toString();
+        final emailAdmin = (admin['email'] ?? '').toString();
+
+        email = emailAkun.isNotEmpty ? emailAkun : emailAdmin;
+
+        nip = (admin['nip'] ?? '-').toString();
+        jabatan = (admin['jabatan'] ?? 'Administrator').toString();
+        peran = 'Administrator';
+
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
 
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 30),
+        child: loading
+            ? const Center(
+                child: CircularProgressIndicator(color: navy),
+              )
+            : errorMessage != null
+                ? _buildError()
+                : SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 30),
 
-              _buildTopBar(context),
+                        _buildTopBar(context),
 
-              const SizedBox(height: 32),
+                        const SizedBox(height: 32),
 
-              _buildAvatarRow(),
+                        _buildAvatarRow(),
 
-              const SizedBox(height: 33),
+                        const SizedBox(height: 33),
 
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 25),
-                child: _buildInfoCard(),
-              ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 25,
+                          ),
+                          child: _buildInfoCard(),
+                        ),
 
-              const SizedBox(height: 35),
+                        const SizedBox(height: 35),
 
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 21),
-                child: _buildButton(
-                  context,
-                  label: 'Log Out',
-                  icon: Icons.exit_to_app,
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            const KonfirmasiLogout(),
-                      ),
-                    );
-                  },
-                ),
-              ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 21,
+                          ),
+                          child: _buildLogoutButton(context),
+                        ),
 
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
+                        const SizedBox(height: 24),
+                      ],
+                    ),
+                  ),
       ),
 
       // BOTTOM NAVIGATION
@@ -84,7 +174,6 @@ class ProfilAdmin extends StatelessWidget {
         selectedIndex: 3,
         onTap: (index) {
           if (index == 0) {
-            // DASHBOARD
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
@@ -92,7 +181,6 @@ class ProfilAdmin extends StatelessWidget {
               ),
             );
           } else if (index == 1) {
-            // DAFTAR PENGADUAN
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
@@ -100,22 +188,60 @@ class ProfilAdmin extends StatelessWidget {
               ),
             );
           } else if (index == 2) {
-            // NOTIFIKASI
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
                 builder: (context) => const NotifikasiAdmin(),
               ),
             );
-          } else if (index == 3) {
-            // TETAP DI HALAMAN PROFIL
           }
         },
       ),
     );
   }
 
-  // TOP BAR
+  // ================= ERROR =================
+  Widget _buildError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.error_outline,
+              size: 45,
+              color: Colors.red,
+            ),
+
+            const SizedBox(height: 12),
+
+            Text(
+              errorMessage ?? 'Gagal memuat profil Admin.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                color: textDark,
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            ElevatedButton(
+              onPressed: _muatProfil,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: blue,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Coba Lagi'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ================= TOP BAR =================
   Widget _buildTopBar(BuildContext context) {
     return SizedBox(
       width: double.infinity,
@@ -149,7 +275,7 @@ class ProfilAdmin extends StatelessWidget {
     );
   }
 
-  // AVATAR DAN NAMA
+  // ================= AVATAR DAN NAMA =================
   Widget _buildAvatarRow() {
     return Padding(
       padding: const EdgeInsets.only(left: 43),
@@ -201,36 +327,38 @@ class ProfilAdmin extends StatelessWidget {
 
           const SizedBox(width: 14),
 
-          const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                nama,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: blue,
-                  height: 1.2,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  nama,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: blue,
+                    height: 1.2,
+                  ),
                 ),
-              ),
 
-              Text(
-                peran,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w500,
-                  color: textDark,
-                  height: 1.2,
+                Text(
+                  peran,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: textDark,
+                    height: 1.2,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  // KARTU INFORMASI
+  // ================= KARTU INFORMASI =================
   Widget _buildInfoCard() {
     return Container(
       width: double.infinity,
@@ -312,17 +440,14 @@ class ProfilAdmin extends StatelessWidget {
       child: Text(
         t,
         style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
 
-  // TOMBOL LOG OUT
-  Widget _buildButton(
-    BuildContext context, {
-    required String label,
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
+  // ================= TOMBOL LOG OUT =================
+  Widget _buildLogoutButton(BuildContext context) {
     return Container(
       width: double.infinity,
       height: 41,
@@ -341,7 +466,14 @@ class ProfilAdmin extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const KonfirmasiLogout(),
+              ),
+            );
+          },
           child: Padding(
             padding: const EdgeInsets.only(left: 85),
             child: Row(
@@ -353,8 +485,8 @@ class ProfilAdmin extends StatelessWidget {
                     color: iconCircle,
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    icon,
+                  child: const Icon(
+                    Icons.exit_to_app,
                     size: 14,
                     color: blue,
                   ),
@@ -362,9 +494,9 @@ class ProfilAdmin extends StatelessWidget {
 
                 const SizedBox(width: 11),
 
-                Text(
-                  label,
-                  style: const TextStyle(
+                const Text(
+                  'Log Out',
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,

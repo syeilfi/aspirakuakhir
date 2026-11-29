@@ -1,9 +1,10 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'dashboard_admin.dart';
 import 'notifikasi_admin.dart';
 import 'profil_admin.dart';
-import 'detail_penugasan_admin.dart';
 import 'detail_laporan_admin.dart';
 
 class DaftarPengaduan extends StatefulWidget {
@@ -22,142 +23,292 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
   final Color biru = const Color(0xFF293B95);
   final Color biruMuda = const Color(0xFF65A9C3);
 
+  final supabase = Supabase.instance.client;
+
   late String filterAktif;
 
   String pencarian = '';
   int halamanAktif = 1;
 
-  final List<Map<String, dynamic>> semuaData = [
-    {
-      'judul': 'Kipas Kelas XI-Tkj B Rusak',
-      'kategori': 'Fasilitas',
-      'tanggal': '25 Sep 2026',
-      'status': 'Menunggu',
-      'icon': Icons.toys,
-    },
-    {
-      'judul': 'Informasi jadwal ujian belum jelas',
-      'kategori': 'Kurikulum',
-      'tanggal': '07 Oct 2026',
-      'status': 'Menunggu',
-      'icon': Icons.calendar_month,
-    },
-    {
-      'judul': 'Kipas Kelas XI-Tkj B Rusak',
-      'kategori': 'Fasilitas',
-      'tanggal': '25 Sep 2026',
-      'status': 'Menunggu',
-      'icon': Icons.toys,
-    },
-    {
-      'judul': 'Informasi jadwal ujian belum jelas',
-      'kategori': 'Kurikulum',
-      'tanggal': '07 Oct 2026',
-      'status': 'Menunggu',
-      'icon': Icons.calendar_month,
-    },
-    {
-      'judul': 'Kursi Kelas XII-Rpl B Rusak',
-      'kategori': 'Fasilitas',
-      'tanggal': '12 Sep 2026',
-      'status': 'Selesai',
-      'icon': Icons.chair,
-    },
-    {
-      'judul': 'Tong Sampah Penuh di Depan Kelas XI-Metro B',
-      'kategori': 'Kebersihan',
-      'tanggal': '07 Oct 2026',
-      'status': 'Selesai',
-      'icon': Icons.cleaning_services,
-    },
-    {
-      'judul': 'Kursi Kelas XII-Rpl B Rusak',
-      'kategori': 'Fasilitas',
-      'tanggal': '12 Sep 2026',
-      'status': 'Selesai',
-      'icon': Icons.chair,
-    },
-    {
-      'judul': 'Tong Sampah Penuh di Depan Kelas XI-Metro B',
-      'kategori': 'Kebersihan',
-      'tanggal': '07 Oct 2026',
-      'status': 'Selesai',
-      'icon': Icons.cleaning_services,
-    },
-    {
-      'judul': 'Bully Kelas X-Tkj B',
-      'kategori': 'Kesiswaan',
-      'tanggal': '07 Oct 2026',
-      'status': 'Proses',
-      'icon': Icons.person,
-    },
-    {
-      'judul': 'Bully Kelas X-Tkj B',
-      'kategori': 'Kesiswaan',
-      'tanggal': '07 Oct 2026',
-      'status': 'Proses',
-      'icon': Icons.person,
-    },
-    {
-      'judul': 'Bully Kelas X-Tkj B',
-      'kategori': 'Kesiswaan',
-      'tanggal': '07 Oct 2026',
-      'status': 'Proses',
-      'icon': Icons.person,
-    },
-    {
-      'judul': 'Bully Kelas X-Tkj B',
-      'kategori': 'Kesiswaan',
-      'tanggal': '07 Oct 2026',
-      'status': 'Proses',
-      'icon': Icons.person,
-    },
-  ];
+  bool sedangMemuat = true;
+  String? pesanError;
+
+  List<Map<String, dynamic>> semuaData = [];
 
   @override
   void initState() {
     super.initState();
     filterAktif = widget.filterAwal;
+    ambilDataPengaduan();
   }
 
+  // MENGAMBIL DATA RELASI
+  Map<String, dynamic>? ambilRelasi(dynamic relasi) {
+    if (relasi is Map) {
+      return Map<String, dynamic>.from(relasi);
+    }
+
+    if (relasi is List &&
+        relasi.isNotEmpty &&
+        relasi.first is Map) {
+      return Map<String, dynamic>.from(relasi.first);
+    }
+
+    return null;
+  }
+
+  // MENGAMBIL DATA PENGADUAN DARI SUPABASE
+  Future<void> ambilDataPengaduan() async {
+    if (!mounted) return;
+
+    setState(() {
+      sedangMemuat = true;
+      pesanError = null;
+    });
+
+    try {
+      // 1. Ambil ID pengaduan yang sudah ditugaskan
+      final responsePenugasan = await supabase
+          .from('penugasan')
+          .select('id_pengaduan');
+
+      final Set<String> idSudahDitugaskan =
+          responsePenugasan
+              .map((item) => item['id_pengaduan'].toString())
+              .toSet();
+
+      // 2. Ambil data pengaduan
+      // Termasuk foto_bukti dan bukti_path
+      final response = await supabase
+          .from('pengaduan')
+          .select('''
+            id_pengaduan,
+            id_siswa,
+            id_kategori,
+            judul,
+            tanggal_pengaduan,
+            status_saat_ini,
+            lokasi,
+            deskripsi,
+            foto_bukti,
+            bukti_path,
+            kategori (
+              nama_kategori
+            ),
+            siswa (
+              nama_siswa
+            )
+          ''')
+          .order(
+            'tanggal_pengaduan',
+            ascending: false,
+          );
+
+      final List<Map<String, dynamic>> hasil = [];
+
+      for (final item in response) {
+        // 3. Periksa apakah sudah ditugaskan
+        final idPengaduan =
+            item['id_pengaduan'].toString();
+
+        if (!idSudahDitugaskan.contains(idPengaduan)) {
+          continue;
+        }
+
+        final kategoriMap = ambilRelasi(item['kategori']);
+        final siswaMap = ambilRelasi(item['siswa']);
+
+        final String namaKategori =
+            kategoriMap?['nama_kategori']?.toString() ??
+                'Lainnya';
+
+        final String namaSiswa =
+            siswaMap?['nama_siswa']?.toString() ?? '-';
+
+        // 4. Konversi status dari database
+        final String statusDatabase =
+            (item['status_saat_ini'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
+
+        String statusTampilan;
+
+        if (statusDatabase == 'menunggu') {
+          statusTampilan = 'Menunggu';
+        } else if (statusDatabase == 'proses' ||
+            statusDatabase == 'diproses') {
+          statusTampilan = 'Proses';
+        } else if (statusDatabase == 'selesai') {
+          statusTampilan = 'Selesai';
+        } else {
+          statusTampilan =
+              item['status_saat_ini']?.toString() ?? '-';
+        }
+
+        // 5. Ambil informasi pengaduan
+        final String judul =
+            (item['judul'] ?? 'Pengaduan tanpa judul')
+                .toString();
+
+        final String tanggal =
+            formatTanggal(item['tanggal_pengaduan']);
+
+        // 6. Ambil path foto
+        final String fotoSiswa =
+            item['foto_bukti']?.toString().trim() ?? '';
+
+        final String fotoBuktiPetugas =
+            item['bukti_path']?.toString().trim() ?? '';
+
+        debugPrint('===== DATA PENGADUAN ADMIN =====');
+        debugPrint('ID PENGADUAN: $idPengaduan');
+        debugPrint('NAMA SISWA: $namaSiswa');
+        debugPrint('FOTO SISWA: $fotoSiswa');
+        debugPrint('FOTO PETUGAS: $fotoBuktiPetugas');
+        debugPrint('STATUS: $statusTampilan');
+
+        // 7. Masukkan data ke daftar
+        hasil.add({
+          ...Map<String, dynamic>.from(item),
+
+          'judul': judul,
+          'kategori': namaKategori,
+          'tanggal': tanggal,
+          'status': statusTampilan,
+          'nama_siswa': namaSiswa,
+          'icon': iconKategori(namaKategori),
+
+          // Foto asli dari Siswa
+          'foto': fotoSiswa,
+
+          // Foto bukti penanganan dari Petugas
+          'fotoBuktiPetugas': fotoBuktiPetugas,
+        });
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        semuaData = hasil;
+        sedangMemuat = false;
+        halamanAktif = 1;
+      });
+
+      debugPrint(
+        'Jumlah pengaduan yang sudah ditugaskan: ${hasil.length}',
+      );
+    } catch (e) {
+      debugPrint('Gagal mengambil pengaduan: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+        pesanError = e.toString();
+      });
+    }
+  }
+
+  // FORMAT TANGGAL
+  String formatTanggal(dynamic tanggalDatabase) {
+    if (tanggalDatabase == null) {
+      return '-';
+    }
+
+    final tanggal = DateTime.tryParse(
+      tanggalDatabase.toString(),
+    );
+
+    if (tanggal == null) {
+      return tanggalDatabase.toString();
+    }
+
+    const namaBulan = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+
+    return '${tanggal.day.toString().padLeft(2, '0')} '
+        '${namaBulan[tanggal.month - 1]} '
+        '${tanggal.year}';
+  }
+
+  // ICON BERDASARKAN KATEGORI
+  IconData iconKategori(String kategori) {
+    final nama = kategori.toLowerCase();
+
+    if (nama.contains('fasilitas')) {
+      return Icons.chair;
+    } else if (nama.contains('kurikulum')) {
+      return Icons.calendar_month;
+    } else if (nama.contains('kebersihan')) {
+      return Icons.cleaning_services;
+    } else if (nama.contains('kesiswaan')) {
+      return Icons.person;
+    } else if (nama.contains('keamanan')) {
+      return Icons.security;
+    }
+
+    return Icons.assignment;
+  }
+
+  // DATA YANG SUDAH DIFILTER
   List<Map<String, dynamic>> get dataTerfilter {
     return semuaData.where((data) {
-      final cocokStatus = filterAktif == 'Semua' ||
+      final cocokStatus =
+          filterAktif == 'Semua' ||
           data['status'] == filterAktif;
 
+      final kataCari = pencarian.toLowerCase();
+
       final cocokCari =
-          data['judul'].toString().toLowerCase().contains(
-                pencarian.toLowerCase(),
-              ) ||
-          data['kategori'].toString().toLowerCase().contains(
-                pencarian.toLowerCase(),
-              );
+          data['judul']
+              .toString()
+              .toLowerCase()
+              .contains(kataCari) ||
+          data['kategori']
+              .toString()
+              .toLowerCase()
+              .contains(kataCari) ||
+          data['nama_siswa']
+              .toString()
+              .toLowerCase()
+              .contains(kataCari);
 
       return cocokStatus && cocokCari;
     }).toList();
   }
-  // MAKSIMAL 10 PENGADUAN PER HALAMAN
-int get jumlahHalaman {
-  return (dataTerfilter.length / 10).ceil();
-}
 
-// DATA SESUAI HALAMAN AKTIF
-List<Map<String, dynamic>> get dataHalaman {
-  int mulai = (halamanAktif - 1) * 10;
-
-  int selesai = mulai + 10;
-
-  if (selesai > dataTerfilter.length) {
-    selesai = dataTerfilter.length;
+  // JUMLAH HALAMAN
+  int get jumlahHalaman {
+    return (dataTerfilter.length / 10).ceil();
   }
 
-  if (mulai >= dataTerfilter.length) {
-    return [];
+  // DATA SESUAI HALAMAN AKTIF
+  List<Map<String, dynamic>> get dataHalaman {
+    final mulai = (halamanAktif - 1) * 10;
+    final selesai =
+        (mulai + 10).clamp(0, dataTerfilter.length);
+
+    if (mulai >= dataTerfilter.length) {
+      return [];
+    }
+
+    return dataTerfilter.sublist(mulai, selesai);
   }
 
-  return dataTerfilter.sublist(mulai, selesai);
-}
-
+  // WARNA STATUS
   Color warnaStatus(String status) {
     switch (status) {
       case 'Menunggu':
@@ -169,6 +320,7 @@ List<Map<String, dynamic>> get dataHalaman {
     }
   }
 
+  // PILIH FILTER STATUS
   void pilihStatus(String status) {
     setState(() {
       filterAktif = status;
@@ -182,7 +334,6 @@ List<Map<String, dynamic>> get dataHalaman {
 
     return Scaffold(
       backgroundColor: Colors.white,
-
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -204,6 +355,16 @@ List<Map<String, dynamic>> get dataHalaman {
           ),
         ),
         centerTitle: true,
+        actions: [
+          IconButton(
+            onPressed: ambilDataPengaduan,
+            icon: Icon(
+              Icons.refresh,
+              color: biru,
+            ),
+            tooltip: 'Muat ulang',
+          ),
+        ],
       ),
 
       body: Column(
@@ -231,7 +392,8 @@ List<Map<String, dynamic>> get dataHalaman {
                           Icons.search,
                           size: 14,
                         ),
-                        prefixIconConstraints: const BoxConstraints(
+                        prefixIconConstraints:
+                            const BoxConstraints(
                           minWidth: 30,
                         ),
                         contentPadding: EdgeInsets.zero,
@@ -254,10 +416,9 @@ List<Map<String, dynamic>> get dataHalaman {
                   ),
                 ),
                 const SizedBox(width: 7),
-
                 PopupMenuButton<String>(
                   tooltip: 'Filter',
-                  onSelected: (value) => pilihStatus(value),
+                  onSelected: pilihStatus,
                   itemBuilder: (context) => const [
                     PopupMenuItem(
                       value: 'Semua',
@@ -278,7 +439,9 @@ List<Map<String, dynamic>> get dataHalaman {
                   ],
                   child: Container(
                     height: 33,
-                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF4F7F7),
                       borderRadius: BorderRadius.circular(7),
@@ -288,7 +451,10 @@ List<Map<String, dynamic>> get dataHalaman {
                     ),
                     child: const Row(
                       children: [
-                        Icon(Icons.filter_alt_outlined, size: 13),
+                        Icon(
+                          Icons.filter_alt_outlined,
+                          size: 13,
+                        ),
                         SizedBox(width: 3),
                         Text(
                           'Filter',
@@ -311,9 +477,18 @@ List<Map<String, dynamic>> get dataHalaman {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                tombolStatus('Menunggu', const Color(0xFF91C2D2)),
-                tombolStatus('Selesai', const Color(0xFF42D65C)),
-                tombolStatus('Proses', const Color(0xFFE8B443)),
+                tombolStatus(
+                  'Menunggu',
+                  const Color(0xFF91C2D2),
+                ),
+                tombolStatus(
+                  'Selesai',
+                  const Color(0xFF42D65C),
+                ),
+                tombolStatus(
+                  'Proses',
+                  const Color(0xFFE8B443),
+                ),
               ],
             ),
           ),
@@ -322,156 +497,204 @@ List<Map<String, dynamic>> get dataHalaman {
 
           // DAFTAR KARTU
           Expanded(
-            child: data.isEmpty
+            child: sedangMemuat
                 ? Center(
-                    child: Text(
-                      'Belum ada pengaduan',
-                      style: TextStyle(
-                        color: biru,
-                        fontSize: 13,
-                      ),
+                    child: CircularProgressIndicator(
+                      color: biru,
                     ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 5),
-                    itemCount: dataHalaman.length,
-                    itemBuilder: (context, index) {
-                      return kartuPengaduan(dataHalaman[index]);
-                    },
+                : pesanError != null
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisAlignment:
+                                MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.error_outline,
+                                color: Colors.red,
+                                size: 35,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'Gagal mengambil data pengaduan',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: biru,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                pesanError!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              ElevatedButton(
+                                onPressed: ambilDataPengaduan,
+                                child: const Text('Coba Lagi'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : data.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Belum ada pengaduan',
+                              style: TextStyle(
+                                color: biru,
+                                fontSize: 13,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(
+                              12,
+                              2,
+                              12,
+                              5,
+                            ),
+                            itemCount: dataHalaman.length,
+                            itemBuilder: (context, index) {
+                              return kartuPengaduan(
+                                dataHalaman[index],
+                              );
+                            },
+                          ),
+          ),
+
+          // PAGINATION
+          if (!sedangMemuat && jumlahHalaman > 1)
+            Container(
+              height: 43,
+              decoration: const BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: Color(0xFFE5E5E5),
                   ),
-          ),
-
-          // PAGINATION
-          // PAGINATION
-if (jumlahHalaman > 1)
-  Container(
-    height: 43,
-    decoration: const BoxDecoration(
-      border: Border(
-        top: BorderSide(
-          color: Color(0xFFE5E5E5),
-        ),
-      ),
-    ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        IconButton(
-          onPressed: halamanAktif > 1
-              ? () {
-                  setState(() {
-                    halamanAktif--;
-                  });
-                }
-              : null,
-          icon: Icon(
-            Icons.arrow_back,
-            size: 15,
-            color: biruMuda,
-          ),
-        ),
-
-        for (int i = 1; i <= jumlahHalaman; i++)
-          GestureDetector(
-            onTap: () {
-              setState(() {
-                halamanAktif = i;
-              });
-            },
-            child: Container(
-              width: 21,
-              height: 21,
-              margin: const EdgeInsets.symmetric(horizontal: 2),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: halamanAktif == i
-                    ? const Color(0xFF7299C0)
-                    : const Color(0xFFF2F0EA),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                '$i',
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: halamanAktif == i
-                      ? Colors.white
-                      : Colors.black54,
                 ),
               ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    onPressed: halamanAktif > 1
+                        ? () {
+                            setState(() {
+                              halamanAktif--;
+                            });
+                          }
+                        : null,
+                    icon: Icon(
+                      Icons.arrow_back,
+                      size: 15,
+                      color: biruMuda,
+                    ),
+                  ),
+                  for (int i = 1; i <= jumlahHalaman; i++)
+                    GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          halamanAktif = i;
+                        });
+                      },
+                      child: Container(
+                        width: 21,
+                        height: 21,
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                        ),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: halamanAktif == i
+                              ? const Color(0xFF7299C0)
+                              : const Color(0xFFF2F0EA),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '$i',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: halamanAktif == i
+                                ? Colors.white
+                                : Colors.black54,
+                          ),
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    onPressed: halamanAktif < jumlahHalaman
+                        ? () {
+                            setState(() {
+                              halamanAktif++;
+                            });
+                          }
+                        : null,
+                    icon: Icon(
+                      Icons.arrow_forward,
+                      size: 15,
+                      color: biruMuda,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-
-        IconButton(
-          onPressed: halamanAktif < jumlahHalaman
-              ? () {
-                  setState(() {
-                    halamanAktif++;
-                  });
-                }
-              : null,
-          icon: Icon(
-            Icons.arrow_forward,
-            size: 15,
-            color: biruMuda,
-          ),
-        ),
-      ],
-    ),
-  ),
         ],
       ),
 
       // BOTTOM NAVIGATION
-bottomNavigationBar: Container(
-  height: 57,
-  decoration: const BoxDecoration(
-    color: Colors.white,
-    boxShadow: [
-      BoxShadow(
-        color: Colors.black12,
-        blurRadius: 3,
+      bottomNavigationBar: Container(
+        height: 57,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black12,
+              blurRadius: 3,
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            ikonNavbar(Icons.home, false, () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const DashboardAdmin(),
+                ),
+              );
+            }),
+            ikonNavbar(
+              Icons.assignment_turned_in,
+              true,
+              () {},
+            ),
+            ikonNavbar(Icons.notifications, false, () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const NotifikasiAdmin(),
+                ),
+              );
+            }),
+            ikonNavbar(Icons.account_circle, false, () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const ProfilAdmin(),
+                ),
+              );
+            }),
+          ],
+        ),
       ),
-    ],
-  ),
-  child: Row(
-    mainAxisAlignment: MainAxisAlignment.spaceAround,
-    children: [
-      // HOME
-      ikonNavbar(Icons.home, false, () {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const DashboardAdmin(),
-          ),
-        );
-      }),
-
-      // DAFTAR PENGADUAN
-      ikonNavbar(Icons.assignment_turned_in, true, () {}),
-
-      // NOTIFIKASI
-      ikonNavbar(Icons.notifications, false, () {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const NotifikasiAdmin(),
-          ),
-        );
-      }),
-
-      // PROFIL
-      ikonNavbar(Icons.account_circle, false, () {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const ProfilAdmin(),
-          ),
-        );
-      }),
-    ],
-  ),
-),
     );
   }
 
@@ -512,15 +735,15 @@ bottomNavigationBar: Container(
   Widget kartuPengaduan(Map<String, dynamic> data) {
     return GestureDetector(
       onTap: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => DetailLaporanAdmin(
-        data: data,
-      ),
-    ),
-  );
-},
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => DetailLaporanAdmin(
+              data: data,
+            ),
+          ),
+        );
+      },
       child: Container(
         margin: const EdgeInsets.only(bottom: 9),
         padding: const EdgeInsets.symmetric(
@@ -540,20 +763,18 @@ bottomNavigationBar: Container(
               radius: 15,
               backgroundColor: const Color(0xFFB7D9E3),
               child: Icon(
-                data['icon'],
+                data['icon'] as IconData,
                 size: 17,
                 color: biru,
               ),
             ),
-
             const SizedBox(width: 7),
-
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    data['judul'],
+                    data['judul']?.toString() ?? '-',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -564,14 +785,14 @@ bottomNavigationBar: Container(
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    data['kategori'],
+                    data['kategori']?.toString() ?? '-',
                     style: const TextStyle(
                       fontSize: 8,
                       color: Colors.black87,
                     ),
                   ),
                   Text(
-                    data['tanggal'],
+                    data['tanggal']?.toString() ?? '-',
                     style: const TextStyle(
                       fontSize: 7,
                       color: Colors.black54,
@@ -580,35 +801,28 @@ bottomNavigationBar: Container(
                 ],
               ),
             ),
-
             const SizedBox(width: 4),
-
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: warnaStatus(data['status']),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Text(
-                    data['status'],
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 7,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: warnaStatus(
+                  data['status']?.toString() ?? '',
                 ),
-              ],
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Text(
+                data['status']?.toString() ?? '-',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 7,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
-
             const SizedBox(width: 5),
-
             Icon(
               Icons.chevron_right,
               color: biruMuda,

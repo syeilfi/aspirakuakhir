@@ -36,19 +36,21 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
 
   // MENGAMBIL NOTIFIKASI DARI SUPABASE
   Future<void> ambilNotifikasi() async {
-    try {
-      setState(() {
-        sedangMemuat = true;
-        pesanError = null;
-      });
+    if (!mounted) return;
 
+    setState(() {
+      sedangMemuat = true;
+      pesanError = null;
+    });
+
+    try {
       final user = supabase.auth.currentUser;
 
       if (user == null) {
         throw Exception('Kamu belum login.');
       }
 
-      // AMBIL AKUN SISWA
+      // 1. AMBIL AKUN SISWA
       final dataAkun = await supabase
           .from('akun')
           .select('id_akun')
@@ -57,7 +59,7 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
 
       final idAkun = dataAkun['id_akun'];
 
-      // AMBIL DATA SISWA
+      // 2. AMBIL DATA SISWA
       final dataSiswa = await supabase
           .from('siswa')
           .select('id_siswa')
@@ -66,13 +68,19 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
 
       final idSiswa = dataSiswa['id_siswa'];
 
-      // AMBIL SEMUA PENGADUAN MILIK SISWA
+      // 3. AMBIL PENGADUAN MILIK SISWA
       final dataPengaduan = await supabase
           .from('pengaduan')
-          .select(
-            'id_pengaduan, judul, lokasi, deskripsi, foto_bukti, '
-            'tanggal_pengaduan, status_saat_ini, kategori(nama_kategori)',
-          )
+          .select('''
+            id_pengaduan,
+            judul,
+            lokasi,
+            deskripsi,
+            foto_bukti,
+            tanggal_pengaduan,
+            status_saat_ini,
+            kategori(nama_kategori)
+          ''')
           .eq('id_siswa', idSiswa);
 
       if (dataPengaduan.isEmpty) {
@@ -86,7 +94,7 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
         return;
       }
 
-      // SIMPAN DETAIL PENGADUAN BERDASARKAN ID
+      // 4. SIMPAN DETAIL PENGADUAN BERDASARKAN ID
       final Map<String, Map<String, dynamic>> petaPengaduan = {};
 
       for (final item in dataPengaduan) {
@@ -98,48 +106,54 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
           .map((item) => item['id_pengaduan'])
           .toList();
 
-      // AMBIL RIWAYAT STATUS PENGADUAN
+      // 5. AMBIL RIWAYAT STATUS
+      // id_riwayat tidak digunakan karena kolom tersebut
+      // belum ada pada struktur tabel yang kita ketahui.
       final dataRiwayat = await supabase
           .from('riwayat_pengaduan')
           .select(
-            'id_riwayat, id_pengaduan, status, tanggal_pengaduan, catatan',
+            'id_pengaduan, status, tanggal_pengaduan, catatan',
           )
           .inFilter('id_pengaduan', daftarId)
-          .order('tanggal_pengaduan', ascending: false);
+          .order(
+            'tanggal_pengaduan',
+            ascending: false,
+          );
 
       final List<Map<String, dynamic>> hasil = [];
 
+      // 6. BUAT NOTIFIKASI PERUBAHAN STATUS
       for (final riwayat in dataRiwayat) {
-        final idPengaduan = riwayat['id_pengaduan'].toString();
+        final idPengaduan =
+            riwayat['id_pengaduan'].toString();
 
         final pengaduan = petaPengaduan[idPengaduan];
 
         if (pengaduan == null) continue;
 
-        final status = (riwayat['status'] ?? 'Menunggu').toString();
+        final status =
+            (riwayat['status'] ?? '').toString().trim();
+
+        final statusLower = status.toLowerCase();
 
         final catatan =
             (riwayat['catatan'] ?? '').toString();
 
-        final statusLower = status.toLowerCase();
+        // LEWATI STATUS AWAL MENUNGGU
+        if (statusLower == 'menunggu') {
+          continue;
+        }
 
         String judulNotifikasi;
         String deskripsiNotifikasi;
         Color warna;
 
-        if (statusLower == 'menunggu') {
-          judulNotifikasi = 'Pengaduan Terkirim';
-
-          deskripsiNotifikasi =
-              'Pengaduan "${pengaduan['judul']}" berhasil dikirim dan sedang menunggu penanganan.';
-
-          warna = biruMuda;
-        } else if (statusLower == 'proses' ||
+        if (statusLower == 'proses' ||
             statusLower == 'diproses') {
-          judulNotifikasi = 'Pengaduan Diterima';
+          judulNotifikasi = 'Pengaduan Sedang Diproses';
 
           deskripsiNotifikasi =
-              'Pengaduan "${pengaduan['judul']}" sudah diterima dan sedang ditangani petugas.';
+              'Pengaduan "${pengaduan['judul']}" sedang ditangani oleh petugas.';
 
           warna = const Color(0xFFE5B84B);
         } else if (statusLower == 'selesai') {
@@ -161,7 +175,9 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
         hasil.add({
           'judul': judulNotifikasi,
           'deskripsi': deskripsiNotifikasi,
-          'waktu': formatTanggal(riwayat['tanggal_pengaduan']),
+          'waktu': formatTanggal(
+            riwayat['tanggal_pengaduan'],
+          ),
           'warna': warna,
           'data': buatDataPengaduan(
             pengaduan,
@@ -178,7 +194,9 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
         sedangMemuat = false;
       });
 
-      debugPrint('Jumlah notifikasi: ${hasil.length}');
+      debugPrint(
+        'Jumlah notifikasi perubahan status: ${hasil.length}',
+      );
     } catch (e) {
       debugPrint('Gagal mengambil notifikasi: $e');
 
@@ -206,7 +224,9 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     return DataPengaduan(
       judul: (pengaduan['judul'] ?? '').toString(),
       kategori: kategori,
-      tanggal: formatTanggal(pengaduan['tanggal_pengaduan']),
+      tanggal: formatTanggal(
+        pengaduan['tanggal_pengaduan'],
+      ),
       status: status,
       icon: ambilIcon(kategori),
       deskripsi: (pengaduan['deskripsi'] ?? '').toString(),
@@ -240,11 +260,22 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     if (tanggal == null) return '-';
 
     try {
-      final date = DateTime.parse(tanggal.toString()).toLocal();
+      final date =
+          DateTime.parse(tanggal.toString()).toLocal();
 
       const bulan = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-        'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'Mei',
+        'Jun',
+        'Jul',
+        'Agu',
+        'Sep',
+        'Okt',
+        'Nov',
+        'Des'
       ];
 
       final tanggalTeks =
@@ -253,6 +284,7 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
       if (tanggal.toString().contains('T')) {
         final jam =
             date.hour.toString().padLeft(2, '0');
+
         final menit =
             date.minute.toString().padLeft(2, '0');
 
@@ -345,6 +377,20 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
                             ),
                           ),
                           const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                            ),
+                            child: Text(
+                              pesanError!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Colors.redAccent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
                           Center(
                             child: TextButton(
                               onPressed: ambilNotifikasi,
@@ -391,11 +437,11 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
                         final item = daftarNotifikasi[index];
 
                         return kartuNotifikasi(
-                          judul: item['judul'],
-                          deskripsi: item['deskripsi'],
-                          waktu: item['waktu'],
-                          warna: item['warna'],
-                          data: item['data'],
+                          judul: item['judul'].toString(),
+                          deskripsi: item['deskripsi'].toString(),
+                          waktu: item['waktu'].toString(),
+                          warna: item['warna'] as Color,
+                          data: item['data'] as DataPengaduan,
                         );
                       },
                     );

@@ -1,6 +1,8 @@
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'daftar_tugas.dart';
 import 'detail_laporan.dart';
@@ -17,8 +19,6 @@ class NotifItem {
   final String pesan;
   final String waktu;
   final JenisNotif jenis;
-
-  /// Data pengaduan yang dibuka saat notifikasi ditekan
   final Pengaduan pengaduan;
 
   const NotifItem({
@@ -30,100 +30,29 @@ class NotifItem {
   });
 }
 
-/// Penyimpanan notifikasi (sementara di memori).
-/// Notifikasi guru hanya berisi "Tugas Baru".
-/// Nanti ganti dengan data dari database/API.
+/// Penyimpanan notifikasi dari database.
+/// Hanya berisi tugas baru yang status penugasannya Ditugaskan.
 class NotifikasiGuru {
   static final ValueNotifier<List<NotifItem>> items =
-      ValueNotifier<List<NotifItem>>(_buatContoh());
+      ValueNotifier<List<NotifItem>>([]);
 
-  /// Dibiarkan agar file lain yang memanggilnya tidak error.
-  /// Notifikasi "Status Selesai" tidak lagi ditampilkan.
-  static void tambahStatusSelesai(Pengaduan p) {
-    // sengaja kosong
-  }
-
-  // ---------- data contoh ----------
-  static const _bulan = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-
-  static String _dua(int n) => n.toString().padLeft(2, '0');
-
-  static String _fmtTanggal(DateTime d) =>
-      '${_dua(d.day)} ${_bulan[d.month - 1]} ${d.year}';
-
-  static String _fmtWaktu(DateTime d) =>
-      '${_fmtTanggal(d)}, ${_dua(d.hour)}:${_dua(d.minute)}';
-
-  static List<NotifItem> _buatContoh() {
-    const barang = ['Meja', 'Kursi', 'Kipas'];
-    const jenis = [JenisBarang.meja, JenisBarang.kursi, JenisBarang.kipas];
-    const deskripsi = [
-      'Meja rusak, bagian kaki goyang\ndan tidak stabil saat dipakai\nbelajar',
-      'Kursi rusak, sandaran patah\nsehingga tidak nyaman untuk\ndiduduki',
-      'Kipas rusak mulai 2 hari yang lalu.\nMohon segera diperbarui karena\nsangat panas saat pembelajaran',
-    ];
-    // Jurusan: Tkj, Rpl, Metro, Elin
-    const kelas = [
-      'XII-Rpl B', 'X-Tkj A', 'XII-Metro A', 'XI-Elin A',
-      'XI-Tkj C', 'X-Rpl A', 'X-Metro B', 'XII-Elin B',
-    ];
-    const pengirim = [
-      'Galang Atmaja', 'Adinda Azahra', 'Rizky Pratama', 'Nabila Putri',
-      'Fajar Ramadhan', 'Salsabila Nur', 'Dimas Saputra', 'Aulia Rahma',
-    ];
-
-    final dasar = DateTime(2026, 10, 7, 12, 30);
-    final hasil = <NotifItem>[];
-
-    for (int i = 0; i < 14; i++) {
-      final b = i % 3;
-      final namaBarang = '${barang[b]} Kelas ${kelas[(i * 3) % kelas.length]}';
-      final siswa =
-          i == 0 ? 'Galang Atmaja' : pengirim[(i * 5) % pengirim.length];
-      final waktu = dasar.subtract(Duration(hours: i * 11 + (i * 7) % 5));
-
-      final pengaduan = Pengaduan(
-        namaBarang: namaBarang,
-        kondisi: 'Rusak',
-        kategori: 'Fasilitas',
-        tanggal: _fmtTanggal(waktu.subtract(const Duration(days: 1))),
-        jenis: jenis[b],
-        status: StatusPengaduan.ditugaskan,
-        deskripsi: deskripsi[b],
-        pengirim: siswa,
-      );
-
-      hasil.add(
-        NotifItem(
-          judul: 'Tugas Baru',
-          pesan: 'Anda ditugaskan untuk menangani pengaduan\n$siswa',
-          waktu: _fmtWaktu(waktu),
-          jenis: JenisNotif.tugasBaru,
-          pengaduan: pengaduan,
-        ),
-      );
-    }
-    return hasil;
-  }
+  static void tambahStatusSelesai(Pengaduan p) {}
 }
 
 // ======================================================================
 // HALAMAN NOTIFIKASI
 // ======================================================================
 
-/// Halaman Notifikasi (Petugas)
 class PetugasNotifikasiPage extends StatefulWidget {
   const PetugasNotifikasiPage({super.key});
 
   @override
-  State<PetugasNotifikasiPage> createState() => _PetugasNotifikasiPageState();
+  State<PetugasNotifikasiPage> createState() =>
+      _PetugasNotifikasiPageState();
 }
 
-class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
-  // ====== WARNA ======
+class _PetugasNotifikasiPageState
+    extends State<PetugasNotifikasiPage> {
   static const Color navy = Color(0xFF243A9B);
   static const Color glyphNavy = Color(0xFF1F3A8F);
   static const Color blueIcon = Color(0xFF2F63A0);
@@ -136,14 +65,17 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
   static const Color cardBorder = Color(0xFFBCCFCF);
   static const Color iconCircle = Color(0xFFB0CFDF);
 
-  // Pagination
   static const int _perPage = 6;
+
   int _page = 1;
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     NotifikasiGuru.items.addListener(_onDataBerubah);
+    _muatNotifikasi();
   }
 
   @override
@@ -156,27 +88,341 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
     if (mounted) setState(() {});
   }
 
-  /// Hanya notifikasi Tugas Baru
+  // =======================================================
+  // FORMAT TANGGAL
+  // =======================================================
+
+  String _formatTanggal(DateTime tanggal) {
+    const bulan = [
+      'Jan', 'Feb', 'Mar', 'Apr',
+      'Mei', 'Jun', 'Jul', 'Agu',
+      'Sep', 'Okt', 'Nov', 'Des',
+    ];
+
+    return '${tanggal.day.toString().padLeft(2, '0')} '
+        '${bulan[tanggal.month - 1]} ${tanggal.year}';
+  }
+
+  String _formatWaktu(DateTime tanggal) {
+    final jam = tanggal.hour.toString().padLeft(2, '0');
+    final menit = tanggal.minute.toString().padLeft(2, '0');
+
+    return '${_formatTanggal(tanggal)}, $jam:$menit';
+  }
+
+  int? _ambilId(dynamic nilai) {
+    if (nilai == null) return null;
+    return int.tryParse(nilai.toString());
+  }
+
+  // =======================================================
+  // MENGAMBIL NOTIFIKASI DARI SUPABASE
+  // =======================================================
+
+  Future<void> _muatNotifikasi() async {
+    if (!mounted) return;
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final supabase = Supabase.instance.client;
+      final user = supabase.auth.currentUser;
+
+      debugPrint('========== DEBUG NOTIFIKASI PETUGAS ==========');
+      debugPrint('USER LOGIN: ${user?.id}');
+      debugPrint('EMAIL LOGIN: ${user?.email}');
+
+      if (user == null) {
+        throw Exception(
+          'Sesi login tidak ditemukan. Silakan login kembali.',
+        );
+      }
+
+      // 1. Cari akun petugas yang sedang login.
+      final akun = await supabase
+          .from('akun')
+          .select('id_akun, username, email, role')
+          .eq('auth_user_id', user.id)
+          .maybeSingle();
+
+      debugPrint('DATA AKUN LOGIN: $akun');
+
+      if (akun == null) {
+        throw Exception('Data akun petugas tidak ditemukan.');
+      }
+
+      final idAkun = akun['id_akun'];
+
+      debugPrint('ID AKUN LOGIN: $idAkun');
+      debugPrint('USERNAME LOGIN: ${akun['username']}');
+
+      // 2. Cari ID petugas.
+      final petugas = await supabase
+          .from('petugas')
+          .select('id_petugas, nama_petugas, id_akun')
+          .eq('id_akun', idAkun)
+          .maybeSingle();
+
+      debugPrint('DATA PETUGAS LOGIN: $petugas');
+
+      if (petugas == null) {
+        throw Exception('Data petugas tidak ditemukan.');
+      }
+
+      final idPetugas = petugas['id_petugas'];
+
+      debugPrint('ID PETUGAS LOGIN: $idPetugas');
+      debugPrint('NAMA PETUGAS: ${petugas['nama_petugas']}');
+
+      // 3. Ambil semua penugasan milik petugas terlebih dahulu.
+      // Pemeriksaan ini membantu mengetahui apakah data terbaca
+      // sebelum difilter berdasarkan status Ditugaskan.
+      final semuaPenugasan = await supabase
+          .from('penugasan')
+          .select('''
+            id_penugasan,
+            id_pengaduan,
+            id_petugas,
+            tanggal_penugasan,
+            status_penugasan
+          ''')
+          .eq('id_petugas', idPetugas)
+          .order('tanggal_penugasan', ascending: false);
+
+      debugPrint('SEMUA PENUGASAN PETUGAS: $semuaPenugasan');
+      debugPrint(
+        'JUMLAH SEMUA PENUGASAN: ${semuaPenugasan.length}',
+      );
+
+      // 4. Ambil hanya tugas baru berstatus Ditugaskan.
+      final hasil = await supabase
+          .from('penugasan')
+          .select('''
+            id_penugasan,
+            id_pengaduan,
+            id_petugas,
+            tanggal_penugasan,
+            status_penugasan,
+            pengaduan (
+              id_pengaduan,
+              id_siswa,
+              judul,
+              tanggal_pengaduan,
+              status_saat_ini,
+              lokasi,
+              deskripsi,
+              foto_bukti,
+              kategori (nama_kategori)
+            )
+          ''')
+          .eq('id_petugas', idPetugas)
+          .ilike('status_penugasan', 'Ditugaskan')
+          .order('tanggal_penugasan', ascending: false);
+
+      debugPrint('HASIL QUERY NOTIFIKASI: $hasil');
+      debugPrint('JUMLAH TUGAS BARU: ${hasil.length}');
+
+      final List<NotifItem> daftar = [];
+
+      for (final item in hasil) {
+        debugPrint('------------------------------------------');
+        debugPrint('DATA ITEM PENUGASAN: $item');
+
+        dynamic laporan = item['pengaduan'];
+
+        if (laporan is List) {
+          if (laporan.isEmpty) {
+            debugPrint('RELATION PENGADUAN KOSONG');
+            continue;
+          }
+          laporan = laporan.first;
+        }
+
+        if (laporan is! Map) {
+          debugPrint('RELATION PENGADUAN TIDAK VALID: $laporan');
+          continue;
+        }
+
+        debugPrint('DATA PENGADUAN: $laporan');
+
+        final judul = (laporan['judul'] ?? 'Pengaduan').toString();
+
+        String namaBarang = judul;
+        String kondisi = '';
+
+        if (judul.toLowerCase().endsWith(' rusak')) {
+          namaBarang = judul.substring(0, judul.length - 6).trim();
+          kondisi = 'Rusak';
+        }
+
+        final kategoriData = laporan['kategori'];
+        String kategori = 'Umum';
+
+        if (kategoriData is Map) {
+          kategori =
+              (kategoriData['nama_kategori'] ?? 'Umum').toString();
+        } else if (kategoriData is List &&
+            kategoriData.isNotEmpty) {
+          kategori =
+              (kategoriData.first['nama_kategori'] ?? 'Umum')
+                  .toString();
+        }
+
+        String pengirim = 'Siswa';
+        final idSiswa = laporan['id_siswa'];
+
+        if (idSiswa != null) {
+          try {
+            final dataSiswa = await supabase
+                .from('siswa')
+                .select('nama_siswa')
+                .eq('id_siswa', idSiswa)
+                .maybeSingle();
+
+            debugPrint('DATA SISWA: $dataSiswa');
+
+            if (dataSiswa != null) {
+              pengirim =
+                  (dataSiswa['nama_siswa'] ?? 'Siswa').toString();
+            }
+          } catch (e) {
+            debugPrint('GAGAL MENGAMBIL NAMA SISWA: $e');
+          }
+        }
+
+        final judulLower = judul.toLowerCase();
+
+        JenisBarang jenis = JenisBarang.kipas;
+
+        if (judulLower.contains('meja')) {
+          jenis = JenisBarang.meja;
+        } else if (judulLower.contains('kursi')) {
+          jenis = JenisBarang.kursi;
+        } else if (judulLower.contains('kipas')) {
+          jenis = JenisBarang.kipas;
+        }
+
+        String tanggalPengaduan = '-';
+        final tanggalMentah = laporan['tanggal_pengaduan'];
+
+        if (tanggalMentah != null) {
+          final parsed =
+              DateTime.tryParse(tanggalMentah.toString());
+
+          if (parsed != null) {
+            tanggalPengaduan = _formatTanggal(parsed);
+          }
+        }
+
+        DateTime waktuNotifikasi = DateTime.now();
+        final tanggalPenugasan = item['tanggal_penugasan'];
+
+        if (tanggalPenugasan != null) {
+          final parsed =
+              DateTime.tryParse(tanggalPenugasan.toString());
+
+          if (parsed != null) {
+            waktuNotifikasi = parsed.toLocal();
+          }
+        }
+
+        final idPengaduan = _ambilId(
+          laporan['id_pengaduan'] ?? item['id_pengaduan'],
+        );
+
+        final idPenugasan = _ambilId(item['id_penugasan']);
+
+        final pengaduan = Pengaduan(
+          idPengaduan: idPengaduan,
+          idPenugasan: idPenugasan,
+          namaBarang: namaBarang,
+          kondisi: kondisi,
+          kategori: kategori,
+          tanggal: tanggalPengaduan,
+          jenis: jenis,
+          status: StatusPengaduan.ditugaskan,
+          deskripsi: (laporan['deskripsi'] ?? '-').toString(),
+          pengirim: pengirim,
+          lokasi: (laporan['lokasi'] ?? '-').toString(),
+          fotoBukti: (laporan['foto_bukti'] ?? '').toString(),
+        );
+
+        daftar.add(
+          NotifItem(
+            judul: 'Tugas Baru',
+            pesan: 'Anda ditugaskan untuk menangani pengaduan\n$pengirim',
+            waktu: _formatWaktu(waktuNotifikasi),
+            jenis: JenisNotif.tugasBaru,
+            pengaduan: pengaduan,
+          ),
+        );
+      }
+
+      if (!mounted) return;
+
+      NotifikasiGuru.items.value = daftar;
+
+      setState(() {
+        _loading = false;
+        _page = 1;
+      });
+
+      debugPrint('JUMLAH NOTIFIKASI YANG DITAMPILKAN: ${daftar.length}');
+      debugPrint('========== SELESAI DEBUG NOTIFIKASI ==========');
+    } catch (e, stackTrace) {
+      debugPrint('GAGAL MEMUAT NOTIFIKASI: $e');
+      debugPrint('STACK TRACE: $stackTrace');
+
+      if (!mounted) return;
+
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  // =======================================================
+  // FILTER NOTIFIKASI
+  // =======================================================
+
   List<NotifItem> get _filtered {
     return NotifikasiGuru.items.value
         .where((e) => e.jenis == JenisNotif.tugasBaru)
         .toList();
   }
 
-  void _bukaDetail(NotifItem item) {
-    Navigator.push(
+  // =======================================================
+  // BUKA DETAIL PENGADUAN
+  // =======================================================
+
+  Future<void> _bukaDetail(NotifItem item) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => DetailLaporan(data: item.pengaduan),
       ),
     );
+
+    if (mounted) {
+      _muatNotifikasi();
+    }
   }
+
+  // =======================================================
+  // BUILD
+  // =======================================================
 
   @override
   Widget build(BuildContext context) {
     final list = _filtered;
     final totalPages = math.max(1, (list.length / _perPage).ceil());
+
     if (_page > totalPages) _page = totalPages;
+
     final start = (_page - 1) * _perPage;
     final pageItems =
         list.sublist(start, math.min(list.length, start + _perPage));
@@ -201,19 +447,56 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
             ),
             const SizedBox(height: 20),
             Expanded(
-              child: pageItems.isEmpty
+              child: _loading
                   ? const Center(
-                      child: Text(
-                        'Belum ada notifikasi',
-                        style: TextStyle(color: Colors.grey, fontSize: 13),
-                      ),
+                      child: CircularProgressIndicator(color: navy),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 33),
-                      itemCount: pageItems.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 6),
-                      itemBuilder: (_, i) => _buildItem(pageItems[i]),
-                    ),
+                  : _error != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(25),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  color: Colors.red,
+                                  size: 35,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Gagal memuat notifikasi:\n$_error',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton(
+                                  onPressed: _muatNotifikasi,
+                                  child: const Text('Coba Lagi'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : pageItems.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'Belum ada notifikasi',
+                                style: TextStyle(
+                                  color: Colors.grey,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 33),
+                              itemCount: pageItems.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (_, i) =>
+                                  _buildItem(pageItems[i]),
+                            ),
             ),
             _buildPagination(totalPages),
           ],
@@ -224,10 +507,11 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
   }
 
   // ================= ITEM =================
+
   Widget _buildItem(NotifItem item) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _bukaDetail(item), // kartu & tanda panah -> detail pengaduan
+      onTap: () => _bukaDetail(item),
       child: Container(
         height: 58,
         padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -293,7 +577,11 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
               ),
             ),
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right, size: 22, color: Color(0xFF555555)),
+            const Icon(
+              Icons.chevron_right,
+              size: 22,
+              color: Color(0xFF555555),
+            ),
           ],
         ),
       ),
@@ -301,11 +589,12 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
   }
 
   // ================= PAGINATION =================
+
   Widget _buildPagination(int totalPages) {
     if (totalPages <= 1) return const SizedBox.shrink();
 
-    // tampilkan maksimal 5 nomor halaman
-    final first = (_page - 2).clamp(1, math.max(1, totalPages - 4)).toInt();
+    final first =
+        (_page - 2).clamp(1, math.max(1, totalPages - 4)).toInt();
     final last = math.min(totalPages, first + 4);
 
     return Padding(
@@ -331,6 +620,7 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
 
   Widget _pageButton(int p) {
     final active = p == _page;
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _page = p),
@@ -376,19 +666,23 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
         child: Icon(
           icon,
           size: 22,
-          color: enabled ? const Color(0xFF555555) : const Color(0xFFCCD6D6),
+          color: enabled
+              ? const Color(0xFF555555)
+              : const Color(0xFFCCD6D6),
         ),
       ),
     );
   }
 
   // ================= BOTTOM NAV =================
+
   Widget _buildBottomNav() {
     return Container(
       height: 84,
       decoration: BoxDecoration(
         color: const Color(0xFFFCFAF7),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+        borderRadius:
+            const BorderRadius.vertical(top: Radius.circular(14)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.15),
@@ -401,13 +695,15 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
         mainAxisAlignment: MainAxisAlignment.spaceAround,
         children: [
           _navItem(Icons.home_filled, 38, navInactive, () {
-            Navigator.maybePop(context); // kembali ke dashboard
+            Navigator.maybePop(context);
           }),
           _navItem(Icons.assignment_turned_in, 32, navInactive, () {
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
-                settings: const RouteSettings(name: '/petugas/daftar-tugas'),
+                settings: const RouteSettings(
+                  name: '/petugas/daftar-tugas',
+                ),
                 builder: (_) => const DaftarTugas(),
               ),
             );
@@ -416,7 +712,9 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
           _navItem(Icons.account_circle, 32, navInactive, () {
             Navigator.pushReplacement(
               context,
-              MaterialPageRoute(builder: (_) => const ProfilGuru()),
+              MaterialPageRoute(
+                builder: (_) => const ProfilGuru(),
+              ),
             );
           }),
         ],
@@ -424,7 +722,12 @@ class _PetugasNotifikasiPageState extends State<PetugasNotifikasiPage> {
     );
   }
 
-  Widget _navItem(IconData icon, double size, Color color, VoidCallback onTap) {
+  Widget _navItem(
+    IconData icon,
+    double size,
+    Color color,
+    VoidCallback onTap,
+  ) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,

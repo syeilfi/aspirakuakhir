@@ -1,5 +1,7 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'tambah_siswa.dart';
 
 class DaftarSiswa extends StatefulWidget {
@@ -11,39 +13,23 @@ class DaftarSiswa extends StatefulWidget {
 
 class _DaftarSiswaState extends State<DaftarSiswa> {
   final Color biru = const Color(0xFF243592);
+
   final TextEditingController pencarianController =
       TextEditingController();
 
-  final List<Map<String, String>> dataSiswa = [
-    {
-      'nama': 'Ahmad Rizky',
-      'username': '',
-      'nisn': '1234567890',
-      'kelas': 'XI RPL 1',
-      'email': '',
-    },
-    {
-      'nama': 'Siti Aulia',
-      'username': '',
-      'nisn': '1234567891',
-      'kelas': 'XI RPL 2',
-      'email': '',
-    },
-    {
-      'nama': 'Budi Santoso',
-      'username': '',
-      'nisn': '1234567892',
-      'kelas': 'X TKJ 1',
-      'email': '',
-    },
-    {
-      'nama': 'Dina Putri',
-      'username': '',
-      'nisn': '1234567893',
-      'kelas': 'X RPL 1',
-      'email': '',
-    },
-  ];
+  final supabase = Supabase.instance.client;
+
+  List<Map<String, dynamic>> dataSiswa = [];
+
+  bool sedangMemuat = true;
+  bool sedangMengubahStatus = false;
+  String? pesanError;
+
+  @override
+  void initState() {
+    super.initState();
+    ambilDataSiswa();
+  }
 
   @override
   void dispose() {
@@ -51,17 +37,130 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
     super.dispose();
   }
 
-  List<Map<String, String>> get siswaTerfilter {
+  // MENGAMBIL DATA SISWA DARI SUPABASE
+  Future<void> ambilDataSiswa() async {
+    if (mounted) {
+      setState(() {
+        sedangMemuat = true;
+        pesanError = null;
+      });
+    }
+
+    try {
+      final hasil = await supabase
+          .from('siswa')
+          .select('''
+            id_siswa,
+            id_akun,
+            id_kelas,
+            nama_siswa,
+            nisn,
+            email,
+            foto_profil,
+            kelas(
+              nama_kelas,
+              tingkat,
+              jurusan(
+                nama_jurusan
+              )
+            ),
+            akun(
+              username,
+              status
+            )
+          ''')
+          .order('nama_siswa');
+
+      final List<Map<String, dynamic>> data = [];
+
+      for (final item in hasil) {
+        final kelas = item['kelas'];
+        final akun = item['akun'];
+
+        String kelasLengkap = '-';
+
+        if (kelas is Map) {
+          final tingkat = kelas['tingkat']?.toString() ?? '';
+          final namaKelas =
+              kelas['nama_kelas']?.toString() ?? '';
+
+          final dataJurusan = kelas['jurusan'];
+
+          final namaJurusan = dataJurusan is Map
+              ? dataJurusan['nama_jurusan']?.toString() ?? ''
+              : '';
+
+          kelasLengkap =
+              '$tingkat $namaJurusan $namaKelas'.trim();
+        }
+
+        // MENGAMBIL SIGNED URL FOTO PROFIL
+        String? fotoUrl;
+        final fotoPath = item['foto_profil']?.toString();
+
+        if (fotoPath != null && fotoPath.isNotEmpty) {
+          try {
+            final hasilFoto = await supabase.storage
+                .from('foto-profil')
+                .createSignedUrl(fotoPath, 3600);
+
+            fotoUrl = hasilFoto;
+          } catch (e) {
+            debugPrint('Gagal mengambil foto profil: $e');
+          }
+        }
+
+        data.add({
+          'id_siswa': item['id_siswa'],
+          'id_akun': item['id_akun'],
+          'id_kelas': item['id_kelas'],
+          'nama': item['nama_siswa'] ?? '',
+          'username': akun is Map
+              ? akun['username'] ?? ''
+              : '',
+          'status': akun is Map
+              ? akun['status'] ?? 'aktif'
+              : 'aktif',
+          'nisn': item['nisn'] ?? '',
+          'kelas': kelasLengkap,
+          'email': item['email'] ?? '',
+          'foto_profil': fotoPath,
+          'foto_url': fotoUrl,
+        });
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        dataSiswa = data;
+        sedangMemuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+        pesanError = e.toString();
+      });
+    }
+  }
+
+  // PENCARIAN SISWA
+  List<Map<String, dynamic>> get siswaTerfilter {
+    final kataKunci =
+        pencarianController.text.toLowerCase();
+
     return dataSiswa.where((siswa) {
-      return siswa['nama']!
+      return (siswa['nama'] ?? '')
+          .toString()
           .toLowerCase()
-          .contains(pencarianController.text.toLowerCase());
+          .contains(kataKunci);
     }).toList();
   }
 
   // TAMBAH SISWA
   Future<void> bukaTambahSiswa() async {
-    final hasil = await Navigator.push<Map<String, String>>(
+    final hasil = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (context) => const TambahSiswa(),
@@ -70,116 +169,235 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
 
     if (!mounted) return;
 
-    if (hasil != null) {
-      setState(() {
-        dataSiswa.add(hasil);
-      });
+    if (hasil == true) {
+      await ambilDataSiswa();
+
+      if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Data siswa berhasil ditambahkan!'),
+          backgroundColor: Colors.green,
         ),
       );
     }
   }
 
   // EDIT SISWA
-  Future<void> bukaEditSiswa(Map<String, String> siswa) async {
-    final hasil = await Navigator.push<Map<String, String>>(
+  Future<void> bukaEditSiswa(
+    Map<String, dynamic> siswa,
+  ) async {
+    final hasil = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (context) => TambahSiswa(
-          dataSiswa: siswa,
+          dataSiswa: {
+            'id_siswa': siswa['id_siswa'].toString(),
+            'id_kelas': siswa['id_kelas'].toString(),
+            'nama': siswa['nama'].toString(),
+            'username': siswa['username'].toString(),
+            'nisn': siswa['nisn'].toString(),
+            'kelas': siswa['kelas'].toString(),
+            'email': siswa['email'].toString(),
+            'foto_profil':
+                siswa['foto_profil']?.toString() ?? '',
+          },
         ),
       ),
     );
 
     if (!mounted) return;
 
-    if (hasil != null) {
-      setState(() {
-        final index = dataSiswa.indexOf(siswa);
+    if (hasil == true) {
+      await ambilDataSiswa();
 
-        if (index != -1) {
-          dataSiswa[index] = hasil;
-        }
-      });
+      if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Data siswa berhasil diperbarui!'),
+          backgroundColor: Colors.green,
         ),
       );
     }
   }
 
-  // HAPUS SISWA
-  void hapusSiswa(Map<String, String> siswa) {
-    showDialog(
+  // AKTIFKAN / NONAKTIFKAN SISWA
+  Future<void> ubahStatusSiswa(
+    Map<String, dynamic> siswa,
+  ) async {
+    if (sedangMengubahStatus) return;
+
+    final statusSekarang =
+        siswa['status']?.toString() ?? 'aktif';
+
+    final statusBaru =
+        statusSekarang == 'aktif' ? 'nonaktif' : 'aktif';
+
+    final namaAksi =
+        statusBaru == 'nonaktif'
+            ? 'Nonaktifkan'
+            : 'Aktifkan';
+
+    final konfirmasi = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        title: Text(
-          'Hapus Data Siswa',
-          style: TextStyle(
-            color: biru,
-            fontWeight: FontWeight.bold,
+      builder: (context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
           ),
-        ),
-        content: Text(
-          'Apakah kamu yakin ingin menghapus data ${siswa['nama']}?',
-          style: const TextStyle(fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-            },
-            child: const Text(
-              'BATAL',
-              style: TextStyle(
-                color: Colors.grey,
-                fontWeight: FontWeight.bold,
-              ),
+          title: Text(
+            '$namaAksi Akun Siswa?',
+            style: TextStyle(
+              color: biru,
+              fontWeight: FontWeight.bold,
             ),
           ),
-          ElevatedButton(
-            onPressed: () {
-              setState(() {
-                dataSiswa.remove(siswa);
-              });
+          content: Text(
+            statusBaru == 'nonaktif'
+                ? 'Apakah kamu yakin ingin menonaktifkan akun '
+                    '${siswa['nama']}?\n\n'
+                    'Siswa tersebut tidak dapat login sampai '
+                    'akunnya diaktifkan kembali.'
+                : 'Apakah kamu yakin ingin mengaktifkan kembali '
+                    'akun ${siswa['nama']}?\n\n'
+                    'Siswa tersebut dapat login kembali.',
+            style: const TextStyle(fontSize: 13),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context, false);
+              },
+              child: const Text(
+                'Batal',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context, true);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: statusBaru == 'nonaktif'
+                    ? Colors.red
+                    : Colors.green,
+                foregroundColor: Colors.white,
+              ),
+              child: Text('Ya, $namaAksi'),
+            ),
+          ],
+        );
+      },
+    );
 
-              Navigator.pop(dialogContext);
+    if (konfirmasi != true || !mounted) return;
 
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Data siswa berhasil dihapus!'),
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
+    setState(() {
+      sedangMengubahStatus = true;
+    });
+
+    try {
+      final hasil = await supabase.functions.invoke(
+        'ubah-status-siswa',
+        body: {
+          'id_siswa': siswa['id_siswa'],
+          'status': statusBaru,
+        },
+      );
+
+      final data = hasil.data;
+
+      if (data is Map && data['success'] == true) {
+        await ambilDataSiswa();
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              data['message']?.toString() ??
+                  'Status akun berhasil diubah!',
             ),
-            child: const Text(
-              'HAPUS',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            backgroundColor: Colors.green,
           ),
-        ],
+        );
+      } else {
+        throw Exception(
+          data is Map
+              ? data['message']?.toString() ??
+                  'Gagal mengubah status akun.'
+              : 'Respons dari server tidak sesuai.',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengubah status: $e'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          sedangMengubahStatus = false;
+        });
+      }
+    }
+  }
+
+  // FOTO PROFIL SISWA
+  // HANYA MENAMPILKAN FOTO, TANPA TOMBOL KAMERA
+  Widget fotoProfilSiswa(
+    Map<String, dynamic> siswa,
+  ) {
+    final fotoUrl = siswa['foto_url']?.toString();
+
+    return Container(
+      width: 54,
+      height: 54,
+      decoration: const BoxDecoration(
+        color: Color(0xFFE8EDF5),
+        shape: BoxShape.circle,
+      ),
+      child: ClipOval(
+        child: fotoUrl != null && fotoUrl.isNotEmpty
+            ? Image.network(
+                fotoUrl,
+                width: 54,
+                height: 54,
+                fit: BoxFit.cover,
+                errorBuilder: (
+                  context,
+                  error,
+                  stackTrace,
+                ) {
+                  return Icon(
+                    Icons.person,
+                    color: biru,
+                    size: 32,
+                  );
+                },
+              )
+            : Icon(
+                Icons.person,
+                color: biru,
+                size: 32,
+              ),
       ),
     );
   }
 
   // KARTU SISWA
-  Widget kartuSiswa(Map<String, String> siswa) {
+  Widget kartuSiswa(Map<String, dynamic> siswa) {
+    final status =
+        siswa['status']?.toString() ?? 'aktif';
+
+    final isAktif = status == 'aktif';
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
@@ -189,15 +407,8 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
       ),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 27,
-            backgroundColor: const Color(0xFFE8EDF5),
-            child: Icon(
-              Icons.person,
-              color: biru,
-              size: 32,
-            ),
-          ),
+          // FOTO PROFIL TANPA IKON KAMERA
+          fotoProfilSiswa(siswa),
 
           const SizedBox(width: 12),
 
@@ -206,14 +417,16 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  siswa['nama']!,
+                  siswa['nama'] ?? '',
                   style: TextStyle(
                     color: biru,
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
                   ),
                 ),
+
                 const SizedBox(height: 5),
+
                 Text(
                   'NISN: ${siswa['nisn']}',
                   style: const TextStyle(
@@ -221,7 +434,9 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
                     fontSize: 11,
                   ),
                 ),
+
                 const SizedBox(height: 3),
+
                 Text(
                   'Kelas: ${siswa['kelas']}',
                   style: const TextStyle(
@@ -229,15 +444,44 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
                     fontSize: 11,
                   ),
                 ),
+
+                const SizedBox(height: 6),
+
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isAktif
+                        ? const Color(0xFFDDF4E2)
+                        : const Color(0xFFFFE0E0),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    isAktif ? 'Aktif' : 'Nonaktif',
+                    style: TextStyle(
+                      color: isAktif
+                          ? Colors.green.shade800
+                          : Colors.red.shade800,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 10,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
 
-          // TOMBOL EDIT DAN HAPUS
-          Row(
+          const SizedBox(width: 5),
+
+          Column(
             children: [
+              // TOMBOL EDIT SISWA
               InkWell(
-                onTap: () => bukaEditSiswa(siswa),
+                onTap: sedangMengubahStatus
+                    ? null
+                    : () => bukaEditSiswa(siswa),
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   padding: const EdgeInsets.all(9),
@@ -253,22 +497,40 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
                 ),
               ),
 
-              const SizedBox(width: 7),
+              const SizedBox(height: 7),
 
+              // TOMBOL AKTIF / NONAKTIF
               InkWell(
-                onTap: () => hapusSiswa(siswa),
+                onTap: sedangMengubahStatus
+                    ? null
+                    : () => ubahStatusSiswa(siswa),
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFE0E0),
+                    color: isAktif
+                        ? const Color(0xFFFFE0E0)
+                        : const Color(0xFFDDF4E2),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(
-                    Icons.delete,
-                    color: Colors.red,
-                    size: 20,
-                  ),
+                  child: sedangMengubahStatus
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.blue,
+                          ),
+                        )
+                      : Icon(
+                          isAktif
+                              ? Icons.person_off
+                              : Icons.person_add_alt_1,
+                          color: isAktif
+                              ? Colors.red
+                              : Colors.green,
+                          size: 20,
+                        ),
                 ),
               ),
             ],
@@ -280,6 +542,8 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
 
   @override
   Widget build(BuildContext context) {
+    final hasilFilter = siswaTerfilter;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7F8),
 
@@ -375,18 +639,59 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
             const SizedBox(height: 18),
 
             Expanded(
-              child: siswaTerfilter.isEmpty
+              child: sedangMemuat
                   ? const Center(
-                      child: Text('Siswa tidak ditemukan'),
+                      child: CircularProgressIndicator(),
                     )
-                  : ListView.builder(
-                      itemCount: siswaTerfilter.length,
-                      itemBuilder: (context, index) {
-                        return kartuSiswa(
-                          siswaTerfilter[index],
-                        );
-                      },
-                    ),
+                  : pesanError != null
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment:
+                                MainAxisAlignment.center,
+                            children: [
+                              const Text(
+                                'Gagal mengambil data siswa',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+
+                              const SizedBox(height: 8),
+
+                              Text(
+                                pesanError!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                ),
+                              ),
+
+                              const SizedBox(height: 12),
+
+                              ElevatedButton(
+                                onPressed: ambilDataSiswa,
+                                child: const Text('Coba Lagi'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : hasilFilter.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'Siswa tidak ditemukan',
+                              ),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: ambilDataSiswa,
+                              child: ListView.builder(
+                                itemCount: hasilFilter.length,
+                                itemBuilder: (context, index) {
+                                  return kartuSiswa(
+                                    hasilFilter[index],
+                                  );
+                                },
+                              ),
+                            ),
             ),
           ],
         ),

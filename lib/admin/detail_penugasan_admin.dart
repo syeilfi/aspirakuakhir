@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'konfirmasi_penugasan_admin.dart';
 
 class DetailPenugasanAdmin extends StatefulWidget {
@@ -23,14 +24,33 @@ class _DetailPenugasanAdminState
   final TextEditingController catatanController =
       TextEditingController();
 
-  String? petugasDipilih;
+  final supabase = Supabase.instance.client;
 
-  final List<String> daftarPetugas = [
-    'Sapras',
-    'Guru BK',
-    'Waka Kurikulum',
-    'Petugas Kebersihan',
-  ];
+  int? petugasDipilih;
+
+  List<Map<String, dynamic>> daftarPetugas = [];
+
+  bool memuatPetugas = true;
+  bool menyimpanPenugasan = false;
+
+  String? errorPetugas;
+
+  late Future<String?> futureFoto;
+
+  @override
+  void initState() {
+    super.initState();
+
+    debugPrint('===== CEK DATA DETAIL ADMIN =====');
+    debugPrint('SEMUA DATA: ${widget.data}');
+    debugPrint('FOTO BUKTI: ${widget.data['foto_bukti']}');
+    debugPrint('FOTO: ${widget.data['foto']}');
+    debugPrint('FOTO URL: ${widget.data['foto_url']}');
+    debugPrint('ID PENGADUAN: ${widget.data['id_pengaduan']}');
+
+    futureFoto = ambilFoto();
+    ambilDaftarPetugas();
+  }
 
   @override
   void dispose() {
@@ -38,40 +58,245 @@ class _DetailPenugasanAdminState
     super.dispose();
   }
 
-  // FUNGSI PENUGASAN PETUGAS
-  void tugaskanPetugas() {
+  // ==========================================
+  // MENGAMBIL DATA PETUGAS
+  // ==========================================
+  Future<void> ambilDaftarPetugas() async {
+    try {
+      final response = await supabase
+          .from('petugas')
+          .select('id_petugas, nama_petugas, jabatan')
+          .order('nama_petugas');
+
+      if (!mounted) return;
+
+      setState(() {
+        daftarPetugas =
+            List<Map<String, dynamic>>.from(response);
+        memuatPetugas = false;
+        errorPetugas = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        memuatPetugas = false;
+        errorPetugas = e.toString();
+      });
+
+      debugPrint('Gagal mengambil petugas: $e');
+    }
+  }
+
+  // ==========================================
+  // MENGAMBIL ID ADMIN
+  // ==========================================
+  Future<int> ambilIdAdmin() async {
+    final user = supabase.auth.currentUser;
+
+    if (user == null) {
+      throw Exception('Admin belum login.');
+    }
+
+    final akunAdmin = await supabase
+        .from('akun')
+        .select('id_akun, role')
+        .eq('auth_user_id', user.id)
+        .maybeSingle();
+
+    if (akunAdmin == null) {
+      throw Exception('Data akun Admin tidak ditemukan.');
+    }
+
+    if (akunAdmin['role'] != 'admin') {
+      throw Exception('Akun yang login bukan Admin.');
+    }
+
+    final dataAdmin = await supabase
+        .from('admin')
+        .select('id_admin')
+        .eq('id_akun', akunAdmin['id_akun'])
+        .maybeSingle();
+
+    if (dataAdmin == null || dataAdmin['id_admin'] == null) {
+      throw Exception('Data Admin tidak ditemukan.');
+    }
+
+    final idAdmin = int.tryParse(
+      dataAdmin['id_admin'].toString(),
+    );
+
+    if (idAdmin == null) {
+      throw Exception('ID Admin tidak valid.');
+    }
+
+    debugPrint('ID ADMIN LOGIN: $idAdmin');
+
+    return idAdmin;
+  }
+
+  // ==========================================
+  // MENYIMPAN PENUGASAN
+  // ==========================================
+  Future<void> tugaskanPetugas() async {
     if (petugasDipilih == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Silakan pilih petugas terlebih dahulu',
-          ),
+          content: Text('Silakan pilih petugas terlebih dahulu.'),
         ),
       );
       return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) =>
-            const KonfirmasiPenugasanAdmin(),
-      ),
+    final idPengaduan = int.tryParse(
+      widget.data['id_pengaduan'].toString(),
     );
+
+    if (idPengaduan == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('ID pengaduan tidak ditemukan.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      menyimpanPenugasan = true;
+    });
+
+    try {
+      final idAdmin = await ambilIdAdmin();
+
+      final penugasanLama = await supabase
+          .from('penugasan')
+          .select('id_penugasan')
+          .eq('id_pengaduan', idPengaduan)
+          .maybeSingle();
+
+      if (penugasanLama != null) {
+        throw Exception(
+          'Pengaduan ini sudah memiliki penugasan.',
+        );
+      }
+
+      final hasil = await supabase
+          .from('penugasan')
+          .insert({
+            'id_pengaduan': idPengaduan,
+            'id_petugas': petugasDipilih,
+            'id_admin': idAdmin,
+            'catatan': catatanController.text.trim().isEmpty
+                ? null
+                : catatanController.text.trim(),
+            'status_penugasan': 'Ditugaskan',
+          })
+          .select('id_penugasan, id_admin, id_petugas')
+          .single();
+
+      debugPrint('PENUGASAN BERHASIL: $hasil');
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) =>
+              const KonfirmasiPenugasanAdmin(),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Gagal menyimpan penugasan: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          menyimpanPenugasan = false;
+        });
+      }
+    }
   }
 
+  // ==========================================
   // MENGAMBIL DATA PENGADUAN
+  // ==========================================
   String ambilData(String key, [String fallback = '-']) {
     final value = widget.data[key];
 
-    if (value == null || value.toString().isEmpty) {
+    if (value == null || value.toString().trim().isEmpty) {
       return fallback;
     }
 
     return value.toString();
   }
 
-  // JUDUL BAGIAN
+  // ==========================================
+  // MENGAMBIL FOTO BUKTI
+  // ==========================================
+  Future<String?> ambilFoto() async {
+    try {
+      debugPrint('===== PROSES AMBIL FOTO =====');
+
+      final fotoUrl =
+          widget.data['foto_url']?.toString().trim() ?? '';
+
+      if (fotoUrl.startsWith('https://') ||
+          fotoUrl.startsWith('http://')) {
+        debugPrint('Menggunakan foto_url: $fotoUrl');
+        return fotoUrl;
+      }
+
+      String foto =
+          widget.data['foto_bukti']?.toString().trim() ?? '';
+
+      if (foto.isEmpty || foto == 'null' || foto == '-') {
+        foto = widget.data['foto']?.toString().trim() ?? '';
+      }
+
+      if (foto.isEmpty || foto == 'null' || foto == '-') {
+        debugPrint('PATH FOTO TIDAK DITEMUKAN');
+        return null;
+      }
+
+      if (foto.startsWith('https://') ||
+          foto.startsWith('http://')) {
+        return foto;
+      }
+
+      foto = foto.replaceFirst(RegExp(r'^/+'), '');
+
+      if (foto.startsWith('bukti-pengaduan/')) {
+        foto = foto.replaceFirst('bukti-pengaduan/', '');
+      }
+
+      debugPrint('PATH FOTO STORAGE: $foto');
+
+      final url = await supabase.storage
+          .from('bukti-pengaduan')
+          .createSignedUrl(foto, 3600);
+
+      debugPrint('SIGNED URL FOTO: $url');
+
+      return url;
+    } catch (e) {
+      debugPrint('GAGAL MENGAMBIL FOTO: $e');
+      return null;
+    }
+  }
+
+  // ==========================================
+  // LABEL BAGIAN
+  // ==========================================
   Widget labelBagian(String teks) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
@@ -86,7 +311,9 @@ class _DetailPenugasanAdminState
     );
   }
 
+  // ==========================================
   // BARIS INFORMASI
+  // ==========================================
   Widget barisInformasi(String label, String isi) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
@@ -94,7 +321,7 @@ class _DetailPenugasanAdminState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 65,
+            width: 75,
             child: Text(
               '$label :',
               style: const TextStyle(
@@ -118,34 +345,75 @@ class _DetailPenugasanAdminState
     );
   }
 
-  // FOTO BUKTI
+  // ==========================================
+  // TAMPILAN FOTO
+  // ==========================================
   Widget fotoBukti() {
-    final foto = widget.data['foto_url'] ??
-        widget.data['foto'];
+    return FutureBuilder<String?>(
+      future: futureFoto,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState ==
+            ConnectionState.waiting) {
+          return Container(
+            height: 100,
+            width: 130,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF2F5),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFF293B95),
+              ),
+            ),
+          );
+        }
 
-    if (foto != null && foto.toString().isNotEmpty) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.network(
-          foto.toString(),
-          height: 85,
-          width: 110,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            return placeholderFoto();
-          },
-        ),
-      );
-    }
+        if (snapshot.hasError ||
+            snapshot.data == null ||
+            snapshot.data!.isEmpty) {
+          return placeholderFoto('Foto belum tersedia');
+        }
 
-    return placeholderFoto();
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.network(
+            snapshot.data!,
+            height: 100,
+            width: 130,
+            fit: BoxFit.cover,
+            loadingBuilder: (context, child, progress) {
+              if (progress == null) return child;
+
+              return Container(
+                height: 100,
+                width: 130,
+                color: const Color(0xFFEAF2F5),
+                child: const Center(
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                  ),
+                ),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) {
+              debugPrint('ERROR MENAMPILKAN FOTO: $error');
+
+              return placeholderFoto(
+                'Foto gagal ditampilkan',
+              );
+            },
+          ),
+        );
+      },
+    );
   }
 
-  // FOTO PENGGANTI JIKA BELUM ADA
-  Widget placeholderFoto() {
+  Widget placeholderFoto(String pesan) {
     return Container(
       height: 85,
-      width: 110,
+      width: 130,
       decoration: BoxDecoration(
         color: const Color(0xFFEAF2F5),
         borderRadius: BorderRadius.circular(8),
@@ -159,9 +427,10 @@ class _DetailPenugasanAdminState
             size: 30,
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Foto belum tersedia',
-            style: TextStyle(
+          Text(
+            pesan,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
               fontSize: 9,
               color: Colors.black54,
             ),
@@ -171,7 +440,9 @@ class _DetailPenugasanAdminState
     );
   }
 
+  // ==========================================
   // KARTU INFORMASI LAPORAN
+  // ==========================================
   Widget kartuLaporan() {
     return Container(
       width: double.infinity,
@@ -186,7 +457,6 @@ class _DetailPenugasanAdminState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // BAGIAN ATAS KARTU
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -203,9 +473,7 @@ class _DetailPenugasanAdminState
                   size: 25,
                 ),
               ),
-
               const SizedBox(width: 9),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -220,7 +488,10 @@ class _DetailPenugasanAdminState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      ambilData('tanggal'),
+                      ambilData(
+                        'tanggal',
+                        ambilData('tanggal_pengaduan'),
+                      ),
                       style: const TextStyle(
                         fontSize: 9,
                         color: Colors.black54,
@@ -229,7 +500,6 @@ class _DetailPenugasanAdminState
                   ],
                 ),
               ),
-
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 8,
@@ -250,16 +520,12 @@ class _DetailPenugasanAdminState
               ),
             ],
           ),
-
           const SizedBox(height: 12),
-
           Divider(
             color: Colors.grey.shade300,
             height: 1,
           ),
-
           const SizedBox(height: 9),
-
           Text(
             'Informasi Pengaduan',
             style: TextStyle(
@@ -268,29 +534,20 @@ class _DetailPenugasanAdminState
               fontWeight: FontWeight.bold,
             ),
           ),
-
           const SizedBox(height: 7),
-
           barisInformasi(
             'Kategori',
             ambilData('kategori', 'Belum ditentukan'),
           ),
-
           barisInformasi(
             'Lokasi',
-            ambilData(
-              'lokasi',
-              'Informasi belum tersedia',
-            ),
+            ambilData('lokasi', 'Informasi belum tersedia'),
           ),
-
           barisInformasi(
             'Deskripsi',
             ambilData('deskripsi'),
           ),
-
           const SizedBox(height: 7),
-
           const Text(
             'Foto Bukti :',
             style: TextStyle(
@@ -299,26 +556,146 @@ class _DetailPenugasanAdminState
               fontWeight: FontWeight.w600,
             ),
           ),
-
           const SizedBox(height: 6),
-
           fotoBukti(),
-
           const SizedBox(height: 9),
-
           barisInformasi(
             'Dikirim Oleh',
-            ambilData(
-              'nama_siswa',
-              'Informasi belum tersedia',
-            ),
+            ambilData('nama_siswa', 'Informasi belum tersedia'),
           ),
         ],
       ),
     );
   }
 
+  // ==========================================
+  // DROPDOWN PETUGAS
+  // ==========================================
+  Widget dropdownPetugas() {
+    if (memuatPetugas) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF3F2),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(
+              height: 16,
+              width: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+              ),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'Memuat daftar petugas...',
+              style: TextStyle(fontSize: 10),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (errorPetugas != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Daftar petugas gagal dimuat.',
+            style: TextStyle(
+              fontSize: 10,
+              color: Colors.red,
+            ),
+          ),
+          TextButton.icon(
+            onPressed: ambilDaftarPetugas,
+            icon: const Icon(Icons.refresh, size: 15),
+            label: const Text(
+              'Coba Lagi',
+              style: TextStyle(fontSize: 10),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (daftarPetugas.isEmpty) {
+      return const Text(
+        'Belum ada data petugas.',
+        style: TextStyle(
+          fontSize: 10,
+          color: Colors.black54,
+        ),
+      );
+    }
+
+    return DropdownButtonFormField<int>(
+      value: petugasDipilih,
+      isExpanded: true,
+      hint: const Text(
+        'Pilih Petugas',
+        style: TextStyle(fontSize: 10),
+      ),
+      icon: Icon(
+        Icons.arrow_drop_down,
+        color: biruMuda,
+      ),
+      decoration: InputDecoration(
+        filled: true,
+        fillColor: const Color(0xFFEAF3F2),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 8,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(7),
+          borderSide: BorderSide(
+            color: biruMuda.withOpacity(0.3),
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(7),
+          borderSide: BorderSide(
+            color: biruMuda.withOpacity(0.3),
+          ),
+        ),
+      ),
+      items: daftarPetugas.map((petugas) {
+        final id = int.parse(
+          petugas['id_petugas'].toString(),
+        );
+
+        final nama =
+            petugas['nama_petugas']?.toString() ?? 'Petugas';
+
+        final jabatan = petugas['jabatan']?.toString();
+
+        return DropdownMenuItem<int>(
+          value: id,
+          child: Text(
+            jabatan == null || jabatan.isEmpty
+                ? nama
+                : '$nama - $jabatan',
+            style: const TextStyle(fontSize: 10),
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+      }).toList(),
+      onChanged: menyimpanPenugasan
+          ? null
+          : (value) {
+              setState(() {
+                petugasDipilih = value;
+              });
+            },
+    );
+  }
+
+  // ==========================================
   // KARTU PENUGASAN
+  // ==========================================
   Widget kartuPenugasan() {
     return Container(
       width: double.infinity,
@@ -341,58 +718,9 @@ class _DetailPenugasanAdminState
               fontWeight: FontWeight.w600,
             ),
           ),
-
           const SizedBox(height: 7),
-
-          DropdownButtonFormField<String>(
-            value: petugasDipilih,
-            isExpanded: true,
-            hint: const Text(
-              'Pilih Petugas',
-              style: TextStyle(fontSize: 10),
-            ),
-            icon: Icon(
-              Icons.arrow_drop_down,
-              color: biruMuda,
-            ),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: const Color(0xFFEAF3F2),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 8,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(7),
-                borderSide: BorderSide(
-                  color: biruMuda.withOpacity(0.3),
-                ),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(7),
-                borderSide: BorderSide(
-                  color: biruMuda.withOpacity(0.3),
-                ),
-              ),
-            ),
-            items: daftarPetugas.map((petugas) {
-              return DropdownMenuItem<String>(
-                value: petugas,
-                child: Text(
-                  petugas,
-                  style: const TextStyle(fontSize: 10),
-                ),
-              );
-            }).toList(),
-            onChanged: (value) {
-              setState(() {
-                petugasDipilih = value;
-              });
-            },
-          ),
-
+          dropdownPetugas(),
           const SizedBox(height: 14),
-
           const Text(
             'Catatan (Opsional)',
             style: TextStyle(
@@ -401,12 +729,11 @@ class _DetailPenugasanAdminState
               fontWeight: FontWeight.w600,
             ),
           ),
-
           const SizedBox(height: 7),
-
           TextField(
             controller: catatanController,
             maxLines: 4,
+            enabled: !menyimpanPenugasan,
             style: const TextStyle(fontSize: 10),
             decoration: InputDecoration(
               hintText: 'Tambahkan catatan penugasan...',
@@ -433,7 +760,9 @@ class _DetailPenugasanAdminState
     );
   }
 
-  // GELOMBANG BAGIAN BAWAH
+  // ==========================================
+  // GELOMBANG BAWAH
+  // ==========================================
   Widget gelombangBawah() {
     return SizedBox(
       height: 75,
@@ -443,18 +772,13 @@ class _DetailPenugasanAdminState
           Positioned.fill(
             child: ClipPath(
               clipper: GelombangKedua(),
-              child: Container(
-                color: biruMuda,
-              ),
+              child: Container(color: biruMuda),
             ),
           ),
-
           Positioned.fill(
             child: ClipPath(
               clipper: GelombangPertama(),
-              child: Container(
-                color: biru,
-              ),
+              child: Container(color: biru),
             ),
           ),
         ],
@@ -462,11 +786,13 @@ class _DetailPenugasanAdminState
     );
   }
 
+  // ==========================================
+  // TAMPILAN HALAMAN
+  // ==========================================
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -488,10 +814,8 @@ class _DetailPenugasanAdminState
         ),
         centerTitle: true,
       ),
-
       body: Stack(
         children: [
-          // GELOMBANG DI BELAKANG
           Positioned(
             bottom: 0,
             left: 0,
@@ -500,60 +824,57 @@ class _DetailPenugasanAdminState
               child: gelombangBawah(),
             ),
           ),
-
-          // KONTEN DI DEPAN GELOMBANG
           SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              16, 5, 16, 115,
-            ),
+            padding: const EdgeInsets.fromLTRB(16, 5, 16, 115),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // INFORMASI LAPORAN
                 labelBagian('Laporan Siswa'),
-
                 kartuLaporan(),
-
                 const SizedBox(height: 18),
-
-                // PENUGASAN PETUGAS
                 labelBagian('Guru yang Ditugaskan'),
-
                 kartuPenugasan(),
-
                 const SizedBox(height: 18),
-
-                // TOMBOL PENUGASAN
                 SizedBox(
                   width: double.infinity,
                   height: 38,
                   child: ElevatedButton(
-                    onPressed: tugaskanPetugas,
+                    onPressed: menyimpanPenugasan
+                        ? null
+                        : tugaskanPetugas,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF8BCF9B),
                       foregroundColor: Colors.white,
+                      disabledBackgroundColor:
+                          const Color(0xFFB8DCC0),
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.check_circle,
-                          size: 14,
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'Terima & Tugaskan',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
+                    child: menyimpanPenugasan
+                        ? const SizedBox(
+                            height: 17,
+                            width: 17,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.check_circle, size: 14),
+                              SizedBox(width: 6),
+                              Text(
+                                'Terima & Tugaskan',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ],
@@ -565,8 +886,46 @@ class _DetailPenugasanAdminState
   }
 }
 
-// GELOMBANG BIRU MUDA
+// ==========================================
+// GELOMBANG KEDUA
+// ==========================================
 class GelombangKedua extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    final path = Path();
+
+    path.moveTo(0, size.height * 0.35);
+    path.quadraticBezierTo(
+      size.width * 0.25,
+      size.height * 0.05,
+      size.width * 0.50,
+      size.height * 0.45,
+    );
+    path.quadraticBezierTo(
+      size.width * 0.75,
+      size.height * 0.85,
+      size.width,
+      size.height * 0.35,
+    );
+    path.lineTo(size.width, size.height);
+    path.lineTo(0, size.height);
+    path.close();
+
+    return path;
+  }
+
+  @override
+  bool shouldReclip(
+    covariant CustomClipper<Path> oldClipper,
+  ) {
+    return false;
+  }
+}
+
+// ==========================================
+// GELOMBANG PERTAMA (SUDAH DIPERBAIKI)
+// ==========================================
+class GelombangPertama extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
     final path = Path();
@@ -585,43 +944,6 @@ class GelombangKedua extends CustomClipper<Path> {
       size.height * 0.85,
       size.width,
       size.height * 0.35,
-    );
-
-    path.lineTo(size.width, size.height);
-    path.lineTo(0, size.height);
-    path.close();
-
-    return path;
-  }
-
-  @override
-  bool shouldReclip(
-    covariant CustomClipper<Path> oldClipper,
-  ) {
-    return false;
-  }
-}
-
-// GELOMBANG BIRU TUA
-class GelombangPertama extends CustomClipper<Path> {
-  @override
-  Path getClip(Size size) {
-    final path = Path();
-
-    path.moveTo(0, size.height * 0.55);
-
-    path.quadraticBezierTo(
-      size.width * 0.25,
-      size.height * 0.25,
-      size.width * 0.50,
-      size.height * 0.65,
-    );
-
-    path.quadraticBezierTo(
-      size.width * 0.75,
-      size.height * 1.05,
-      size.width,
-      size.height * 0.55,
     );
 
     path.lineTo(size.width, size.height);

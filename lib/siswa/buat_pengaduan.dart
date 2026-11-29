@@ -163,94 +163,103 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
   }
 
   // KIRIM PENGADUAN KE SUPABASE
-  Future<void> kirimPengaduan() async {
-    if (kategori == null ||
-        lokasiController.text.trim().isEmpty ||
-        deskripsiController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Lengkapi kategori, lokasi, dan deskripsi dulu ya.',
-          ),
-        ),
-      );
-      return;
-    }
+  
+Future<void> kirimPengaduan() async {
+  if (sedangMengirim) return;
 
-    setState(() {
-      sedangMengirim = true;
-    });
+  if (kategori == null ||
+    lokasiController.text.trim().isEmpty ||
+    deskripsiController.text.trim().isEmpty ||
+    fotoBukti == null) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text(
+        'Lengkapi semua data dan ambil foto bukti terlebih dahulu ya.',
+      ),
+    ),
+  );
+  return;
+}
 
+  setState(() {
+    sedangMengirim = true;
+  });
+
+  try {
+    final idSiswa = await ambilIdSiswa();
+    final idKategori = await ambilIdKategori();
+
+    final pathFoto = await uploadFoto(idSiswa);
+
+    final tanggalDatabase =
+        '${tanggal.year.toString().padLeft(4, '0')}-'
+        '${tanggal.month.toString().padLeft(2, '0')}-'
+        '${tanggal.day.toString().padLeft(2, '0')}';
+
+    // SIMPAN PENGADUAN TERLEBIH DAHULU
+    final hasilPengaduan = await supabase
+        .from('pengaduan')
+        .insert({
+          'id_siswa': idSiswa,
+          'id_kategori': idKategori,
+          'judul': 'Pengaduan $kategori',
+          'tanggal_pengaduan': tanggalDatabase,
+          'status_saat_ini': 'Menunggu',
+          'lokasi': lokasiController.text.trim(),
+          'deskripsi': deskripsiController.text.trim(),
+          'foto_bukti': pathFoto,
+        })
+        .select('id_pengaduan')
+        .single();
+
+    final idPengaduan =
+        (hasilPengaduan['id_pengaduan'] as num).toInt();
+
+    debugPrint('PENGADUAN BERHASIL: $idPengaduan');
+
+    // SIMPAN RIWAYAT SECARA TERPISAH
     try {
-      final idSiswa = await ambilIdSiswa();
-      final idKategori = await ambilIdKategori();
-
-      final pathFoto = await uploadFoto(idSiswa);
-
-      final tanggalDatabase =
-          '${tanggal.year.toString().padLeft(4, '0')}-'
-          '${tanggal.month.toString().padLeft(2, '0')}-'
-          '${tanggal.day.toString().padLeft(2, '0')}';
-
-      // SIMPAN PENGADUAN
-      final hasilPengaduan = await supabase
-          .from('pengaduan')
-          .insert({
-            'id_siswa': idSiswa,
-            'id_kategori': idKategori,
-            'judul': 'Pengaduan $kategori',
-            'tanggal_pengaduan': tanggalDatabase,
-            'status_saat_ini': 'Menunggu',
-            'lokasi': lokasiController.text.trim(),
-            'deskripsi': deskripsiController.text.trim(),
-            'foto_bukti': pathFoto,
-          })
-          .select('id_pengaduan')
-          .single();
-
-      // AMBIL ID PENGADUAN
-      final idPengaduan =
-          (hasilPengaduan['id_pengaduan'] as num).toInt();
-
-      debugPrint('ID PENGADUAN: $idPengaduan');
-
-      // SIMPAN RIWAYAT STATUS AWAL
       await supabase.from('riwayat_pengaduan').insert({
         'id_pengaduan': idPengaduan,
         'status': 'Menunggu',
-        'tanggal_pengaduan': tanggalDatabase,
+        'tanggal_pengaduan': DateTime.now().toIso8601String(),
         'catatan': 'Pengaduan berhasil dikirim.',
       });
 
-      debugPrint('RIWAYAT PENGADUAN BERHASIL DISIMPAN');
-
-      if (!mounted) return;
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const PengaduanTerkirim(),
-        ),
-      );
+      debugPrint('RIWAYAT BERHASIL DISIMPAN');
     } catch (e) {
-      debugPrint('ERROR KIRIM PENGADUAN: $e');
+      debugPrint('GAGAL MENYIMPAN RIWAYAT: $e');
+    }
 
-      if (!mounted) return;
+    if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal mengirim pengaduan: $e'),
-          duration: const Duration(seconds: 8),
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          sedangMengirim = false;
-        });
-      }
+    // TETAP KE HALAMAN BERHASIL KARENA PENGADUAN SUDAH TERSIMPAN
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const PengaduanTerkirim(),
+      ),
+    );
+  } catch (e) {
+    debugPrint('ERROR KIRIM PENGADUAN: $e');
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Gagal mengirim pengaduan: $e'),
+        duration: const Duration(seconds: 8),
+      ),
+    );
+  } finally {
+    if (mounted) {
+      setState(() {
+        sedangMengirim = false;
+      });
     }
   }
+}
+
 
   @override
   Widget build(BuildContext context) {

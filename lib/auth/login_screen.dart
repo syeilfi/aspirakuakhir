@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../siswa/dashboard_siswa.dart';
+import '../admin/dashboard_admin.dart';
+import '../guru/dashboard_guru.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -18,6 +20,9 @@ class _LoginPageState extends State<LoginScreen> {
   final TextEditingController passwordController =
       TextEditingController();
 
+  final FocusNode usernameFocus = FocusNode();
+  final FocusNode passwordFocus = FocusNode();
+
   bool sembunyikanPassword = true;
   bool sedangLogin = false;
 
@@ -25,10 +30,16 @@ class _LoginPageState extends State<LoginScreen> {
   void dispose() {
     usernameController.dispose();
     passwordController.dispose();
+    usernameFocus.dispose();
+    passwordFocus.dispose();
     super.dispose();
   }
 
-  // LOGIN SUPABASE
+  void bersihkanPassword() {
+    passwordController.clear();
+    passwordFocus.requestFocus();
+  }
+
   Future<void> login() async {
     final String username = usernameController.text.trim();
     final String password = passwordController.text;
@@ -48,10 +59,9 @@ class _LoginPageState extends State<LoginScreen> {
       sedangLogin = true;
     });
 
-    try {
-      final supabase = Supabase.instance.client;
+    final supabase = Supabase.instance.client;
 
-      // Memanggil Edge Function login-username
+    try {
       final response = await supabase.functions.invoke(
         'login-username',
         body: {
@@ -75,32 +85,50 @@ class _LoginPageState extends State<LoginScreen> {
         );
       }
 
-      // Menyimpan session Supabase
       await supabase.auth.setSession(
         refreshToken.toString(),
       );
 
-      final String role = akun['role'].toString();
+      final String role =
+          akun['role'].toString().trim().toLowerCase();
 
       if (!mounted) return;
 
-      // NAVIGASI BERDASARKAN ROLE
       if (role == 'siswa') {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const DashboardSiswa(),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Login berhasil, tetapi dashboard $role belum disambungkan.',
-            ),
-          ),
-        );
-      }
+  Navigator.pushReplacement(
+    context,
+    MaterialPageRoute(
+      builder: (context) => const DashboardSiswa(),
+    ),
+  );
+} else if (role == 'admin') {
+  Navigator.pushReplacement(
+    context,
+    MaterialPageRoute(
+      builder: (context) => const DashboardAdmin(),
+    ),
+  );
+} else if (role == 'petugas' || role == 'guru') {
+  Navigator.pushReplacement(
+    context,
+    MaterialPageRoute(
+      builder: (context) => const DashboardGuru(),
+    ),
+  );
+} else {
+  await supabase.auth.signOut();
+
+  if (!mounted) return;
+
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text('Role akun tidak dikenali: $role'),
+    ),
+  );
+
+  passwordController.clear();
+  usernameFocus.requestFocus();
+}
     } on FunctionException catch (e) {
       if (!mounted) return;
 
@@ -112,14 +140,20 @@ class _LoginPageState extends State<LoginScreen> {
         pesan = details['message'].toString();
       }
 
+      passwordController.clear();
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(pesan),
           backgroundColor: Colors.red,
         ),
       );
+
+      usernameFocus.requestFocus();
     } on AuthException catch (e) {
       if (!mounted) return;
+
+      passwordController.clear();
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -127,8 +161,12 @@ class _LoginPageState extends State<LoginScreen> {
           backgroundColor: Colors.red,
         ),
       );
+
+      usernameFocus.requestFocus();
     } catch (e) {
       if (!mounted) return;
+
+      passwordController.clear();
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -136,6 +174,8 @@ class _LoginPageState extends State<LoginScreen> {
           backgroundColor: Colors.red,
         ),
       );
+
+      usernameFocus.requestFocus();
     } finally {
       if (mounted) {
         setState(() {
@@ -145,7 +185,6 @@ class _LoginPageState extends State<LoginScreen> {
     }
   }
 
-  // DESAIN INPUT
   InputDecoration gayaInput(
     String hint,
     IconData ikon, {
@@ -197,7 +236,6 @@ class _LoginPageState extends State<LoginScreen> {
               painter: GelombangBawah(),
             ),
           ),
-
           Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -208,9 +246,7 @@ class _LoginPageState extends State<LoginScreen> {
                     width: lebar * 0.5,
                     fit: BoxFit.contain,
                   ),
-
                   const SizedBox(height: 40),
-
                   const Text(
                     'Masuk untuk melanjutkan',
                     style: TextStyle(
@@ -218,13 +254,13 @@ class _LoginPageState extends State<LoginScreen> {
                       color: Color(0xFF5FA0BF),
                     ),
                   ),
-
                   const SizedBox(height: 28),
-
                   SizedBox(
                     height: 40,
                     child: TextField(
                       controller: usernameController,
+                      focusNode: usernameFocus,
+                      enabled: !sedangLogin,
                       keyboardType: TextInputType.text,
                       textInputAction: TextInputAction.next,
                       style: const TextStyle(fontSize: 12),
@@ -234,13 +270,13 @@ class _LoginPageState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 12),
-
                   SizedBox(
                     height: 40,
                     child: TextField(
                       controller: passwordController,
+                      focusNode: passwordFocus,
+                      enabled: !sedangLogin,
                       obscureText: sembunyikanPassword,
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => login(),
@@ -266,9 +302,7 @@ class _LoginPageState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 32),
-
                   SizedBox(
                     width: double.infinity,
                     height: 40,
@@ -278,7 +312,8 @@ class _LoginPageState extends State<LoginScreen> {
                         backgroundColor: const Color(0xFF22348B),
                         foregroundColor: Colors.white,
                         disabledBackgroundColor:
-                            const Color(0xFF22348B).withValues(alpha: 0.6),
+                            const Color(0xFF22348B)
+                                .withValues(alpha: 0.6),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
@@ -302,7 +337,6 @@ class _LoginPageState extends State<LoginScreen> {
                             ),
                     ),
                   ),
-
                   SizedBox(height: tinggi * 0.12),
                 ],
               ),
@@ -314,7 +348,6 @@ class _LoginPageState extends State<LoginScreen> {
   }
 }
 
-// DESAIN GELOMBANG BAWAH
 class GelombangBawah extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {

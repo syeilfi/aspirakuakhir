@@ -1,10 +1,41 @@
+
 import 'package:flutter/material.dart';
-import 'package:aspiraku/preview_role.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../auth/login_screen.dart';
+
 class KonfirmasiLogout extends StatelessWidget {
   const KonfirmasiLogout({super.key});
 
-  final Color biru = const Color(0xFF293B95);
-  final Color biruMuda = const Color(0xFF65A9C3);
+  static const Color biru = Color(0xFF293B95);
+  static const Color biruMuda = Color(0xFF65A9C3);
+
+  Future<void> _logout(BuildContext context) async {
+    try {
+      // Mengakhiri sesi Supabase
+      await Supabase.instance.client.auth.signOut();
+
+      if (!context.mounted) return;
+
+      // Kembali ke halaman Login dan hapus seluruh riwayat halaman
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const LoginScreen(),
+        ),
+        (route) => false,
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal logout: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +63,7 @@ class KonfirmasiLogout extends StatelessWidget {
               const SizedBox(height: 30),
 
               // JUDUL
-              Text(
+              const Text(
                 'Yakin Ingin Keluar?',
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -62,15 +93,7 @@ class KonfirmasiLogout extends StatelessWidget {
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const PreviewRole(),
-                      ),
-                      (route) => false,
-                    );
-                  },
+                  onPressed: () => _logout(context),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: biru,
                     shape: RoundedRectangleBorder(
@@ -98,12 +121,12 @@ class KonfirmasiLogout extends StatelessWidget {
                     Navigator.pop(context);
                   },
                   style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: biru),
+                    side: const BorderSide(color: biru),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  child: Text(
+                  child: const Text(
                     'Batal',
                     style: TextStyle(
                       color: biru,

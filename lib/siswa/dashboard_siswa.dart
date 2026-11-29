@@ -25,6 +25,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
   final supabase = Supabase.instance.client;
 
   String namaSiswa = 'Siswa';
+  String? fotoProfilUrl;
 
   int jumlahMenunggu = 0;
   int jumlahProses = 0;
@@ -39,7 +40,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
     ambilDataDashboard();
   }
 
-  // MENGAMBIL NAMA DAN JUMLAH PENGADUAN DARI SUPABASE
+  // MENGAMBIL NAMA, FOTO, DAN JUMLAH PENGADUAN
   Future<void> ambilDataDashboard() async {
     try {
       if (mounted) {
@@ -64,16 +65,33 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
 
       final idAkun = dataAkun['id_akun'];
 
-      // MENGAMBIL DATA SISWA
+      // MENGAMBIL DATA SISWA TERMASUK FOTO PROFIL
       final dataSiswa = await supabase
           .from('siswa')
-          .select('id_siswa, nama_siswa')
+          .select('id_siswa, nama_siswa, foto_profil')
           .eq('id_akun', idAkun)
           .single();
 
       final idSiswa = dataSiswa['id_siswa'];
 
-      final nama = dataSiswa['nama_siswa']?.toString() ?? 'Siswa';
+      final nama =
+          dataSiswa['nama_siswa']?.toString() ?? 'Siswa';
+
+      // MENGAMBIL FOTO PROFIL DARI STORAGE
+      String? urlFoto;
+
+      final pathFoto =
+          dataSiswa['foto_profil']?.toString();
+
+      if (pathFoto != null && pathFoto.isNotEmpty) {
+        try {
+          urlFoto = await supabase.storage
+              .from('foto-profil')
+              .createSignedUrl(pathFoto, 3600);
+        } catch (e) {
+          debugPrint('Gagal mengambil foto profil: $e');
+        }
+      }
 
       // MENGAMBIL SEMUA PENGADUAN MILIK SISWA
       final dataPengaduan = await supabase
@@ -105,6 +123,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
 
       setState(() {
         namaSiswa = nama;
+        fotoProfilUrl = urlFoto;
 
         jumlahMenunggu = menunggu;
         jumlahProses = proses;
@@ -117,6 +136,7 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
       debugPrint('Jumlah Menunggu: $jumlahMenunggu');
       debugPrint('Jumlah Proses: $jumlahProses');
       debugPrint('Jumlah Selesai: $jumlahSelesai');
+      debugPrint('Foto profil: $fotoProfilUrl');
     } catch (e) {
       debugPrint('Gagal mengambil data dashboard: $e');
 
@@ -204,11 +224,8 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
               // HEADER / SAPAAN SISWA
               Row(
                 children: [
-                  Icon(
-                    Icons.account_circle_outlined,
-                    color: biru,
-                    size: 27,
-                  ),
+                  // FOTO PROFIL SISWA
+                  _buildFotoProfil(),
 
                   const SizedBox(width: 7),
 
@@ -397,6 +414,40 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
         selectedIndex: selectedIndex,
         onTap: pilihMenu,
       ),
+    );
+  }
+
+  // WIDGET FOTO PROFIL
+  Widget _buildFotoProfil() {
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: const BoxDecoration(
+        color: Color(0xFFE8EFF5),
+        shape: BoxShape.circle,
+      ),
+      child: ClipOval(
+        child: fotoProfilUrl != null
+            ? Image.network(
+                fotoProfilUrl!,
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) {
+                  return _buildFotoDefault();
+                },
+              )
+            : _buildFotoDefault(),
+      ),
+    );
+  }
+
+  // FOTO DEFAULT JIKA BELUM ADA FOTO
+  Widget _buildFotoDefault() {
+    return Icon(
+      Icons.account_circle_outlined,
+      color: biru,
+      size: 27,
     );
   }
 

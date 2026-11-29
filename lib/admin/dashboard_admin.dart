@@ -1,5 +1,7 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'tambah_siswa.dart';
 import 'tambah_guru.dart';
 import 'daftar_siswa.dart';
@@ -9,11 +11,180 @@ import 'notifikasi_admin.dart';
 import 'profil_admin.dart';
 import 'widgets/bottom_nav_admin.dart';
 
-class DashboardAdmin extends StatelessWidget {
+class DashboardAdmin extends StatefulWidget {
   const DashboardAdmin({super.key});
 
+  @override
+  State<DashboardAdmin> createState() => _DashboardAdminState();
+}
+
+class _DashboardAdminState extends State<DashboardAdmin> {
   final Color biru = const Color(0xFF293B95);
   final Color biruMuda = const Color(0xFF65A9C3);
+
+  final supabase = Supabase.instance.client;
+
+  int jumlahMenunggu = 0;
+  int jumlahProses = 0;
+  int jumlahSelesai = 0;
+
+  bool sedangMemuat = true;
+
+  // STATISTIK BULANAN
+  final int tahunStatistik = 2026;
+
+  final List<String> namaBulan = [
+    'Jan', 'Feb', 'Mar', 'Apr',
+    'Mei', 'Jun', 'Jul', 'Agu',
+    'Sep', 'Okt', 'Nov', 'Des',
+  ];
+
+  List<int> jumlahBulanan = List.filled(12, 0);
+
+  // KATEGORI PENGADUAN
+  final List<String> daftarKategori = [
+    'Fasilitas',
+    'Kesiswaan',
+    'Kurikulum',
+    'Kebersihan',
+  ];
+
+  Map<String, int> jumlahKategori = {
+    'Fasilitas': 0,
+    'Kesiswaan': 0,
+    'Kurikulum': 0,
+    'Kebersihan': 0,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    ambilDataDashboard();
+  }
+
+  // MENGAMBIL SEMUA DATA DASHBOARD DARI SUPABASE
+  
+Future<void> ambilDataDashboard() async {
+  try {
+    // Mengambil semua data pengaduan
+    final data = await supabase
+        .from('pengaduan')
+        .select(
+          'id_pengaduan, status_saat_ini, tanggal_pengaduan, '
+          'id_kategori, kategori(nama_kategori)',
+        );
+
+    // Mengambil ID pengaduan yang sudah ditugaskan Admin
+    final dataPenugasan = await supabase
+        .from('penugasan')
+        .select('id_pengaduan');
+
+    // Membuat daftar ID pengaduan yang sudah ditugaskan
+    final idSudahDitugaskan = dataPenugasan
+        .map((item) => item['id_pengaduan'].toString())
+        .toSet();
+
+    int menunggu = 0;
+    int proses = 0;
+    int selesai = 0;
+
+    List<int> bulanan = List.filled(12, 0);
+
+    Map<String, int> kategori = {
+      'Fasilitas': 0,
+      'Kesiswaan': 0,
+      'Kurikulum': 0,
+      'Kebersihan': 0,
+    };
+
+    for (final pengaduan in data) {
+      // CEK APAKAH PENGADUAN SUDAH DITUGASKAN
+      final idPengaduan =
+          pengaduan['id_pengaduan'].toString();
+
+      final sudahDitugaskan =
+          idSudahDitugaskan.contains(idPengaduan);
+
+      // MENGHITUNG STATUS HANYA JIKA SUDAH DITUGASKAN
+      if (sudahDitugaskan) {
+        final status = (pengaduan['status_saat_ini'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+
+        if (status == 'menunggu') {
+          menunggu++;
+        } else if (status == 'proses' || status == 'diproses') {
+          proses++;
+        } else if (status == 'selesai') {
+          selesai++;
+        }
+      }
+
+      // MENGHITUNG SEMUA PENGADUAN PER BULAN
+      final tanggal = pengaduan['tanggal_pengaduan'];
+
+      if (tanggal != null) {
+        final parsedTanggal =
+            DateTime.tryParse(tanggal.toString());
+
+        if (parsedTanggal != null &&
+            parsedTanggal.year == tahunStatistik) {
+          bulanan[parsedTanggal.month - 1]++;
+        }
+      }
+
+      // MENGHITUNG SEMUA PENGADUAN PER KATEGORI
+      final relasiKategori = pengaduan['kategori'];
+
+      String namaKategori = '';
+
+      if (relasiKategori is Map) {
+        namaKategori =
+            (relasiKategori['nama_kategori'] ?? '').toString();
+      } else if (relasiKategori is List &&
+          relasiKategori.isNotEmpty &&
+          relasiKategori.first is Map) {
+        namaKategori =
+            (relasiKategori.first['nama_kategori'] ?? '').toString();
+      }
+
+      final namaNormal = namaKategori.trim().toLowerCase();
+
+      for (final nama in daftarKategori) {
+        if (nama.toLowerCase() == namaNormal) {
+          kategori[nama] = (kategori[nama] ?? 0) + 1;
+          break;
+        }
+      }
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      jumlahMenunggu = menunggu;
+      jumlahProses = proses;
+      jumlahSelesai = selesai;
+
+      jumlahBulanan = bulanan;
+      jumlahKategori = kategori;
+
+      sedangMemuat = false;
+    });
+  } catch (e) {
+    if (!mounted) return;
+
+    setState(() {
+      sedangMemuat = false;
+    });
+
+    tampilPesan(
+      context,
+      'Gagal mengambil data dashboard: $e',
+    );
+  }
+}
+
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +236,7 @@ class DashboardAdmin extends StatelessWidget {
                   Expanded(
                     child: kartuStatus(
                       'Menunggu',
-                      '12',
+                      sedangMemuat ? '...' : jumlahMenunggu.toString(),
                       Icons.access_time_filled,
                       const Color(0xFFB5D8E8),
                       const Color(0xFF356B9E),
@@ -79,7 +250,7 @@ class DashboardAdmin extends StatelessWidget {
                   Expanded(
                     child: kartuStatus(
                       'Proses',
-                      '38',
+                      sedangMemuat ? '...' : jumlahProses.toString(),
                       Icons.access_time_filled,
                       const Color(0xFFFFD477),
                       const Color(0xFFB98200),
@@ -93,7 +264,7 @@ class DashboardAdmin extends StatelessWidget {
                   Expanded(
                     child: kartuStatus(
                       'Selesai',
-                      '75',
+                      sedangMemuat ? '...' : jumlahSelesai.toString(),
                       Icons.check_circle,
                       const Color(0xFF83E98B),
                       const Color(0xFF00A52A),
@@ -108,7 +279,7 @@ class DashboardAdmin extends StatelessWidget {
 
               const SizedBox(height: 18),
 
-              // STATISTIK ADUAN
+              // STATISTIKA ADUAN BULANAN
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -123,7 +294,7 @@ class DashboardAdmin extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Statistika Aduan Bulanan',
+                      'Statistika Aduan Bulanan $tahunStatistik',
                       style: TextStyle(
                         color: biru,
                         fontWeight: FontWeight.bold,
@@ -131,70 +302,23 @@ class DashboardAdmin extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    SizedBox(
-                      height: 115,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          const Column(
-                            mainAxisAlignment:
-                                MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('40', style: TextStyle(fontSize: 9)),
-                              Text('30', style: TextStyle(fontSize: 9)),
-                              Text('20', style: TextStyle(fontSize: 9)),
-                              Text('10', style: TextStyle(fontSize: 9)),
-                              Text('0', style: TextStyle(fontSize: 9)),
-                            ],
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.end,
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceAround,
-                                    children: [
-                                      tinggiGrafik(18),
-                                      tinggiGrafik(60),
-                                      tinggiGrafik(65),
-                                      tinggiGrafik(70),
-                                      tinggiGrafik(42),
-                                      tinggiGrafik(80),
-                                      tinggiGrafik(80),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                const Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceAround,
-                                  children: [
-                                    Text('Jan', style: TextStyle(fontSize: 9)),
-                                    Text('Feb', style: TextStyle(fontSize: 9)),
-                                    Text('Mar', style: TextStyle(fontSize: 9)),
-                                    Text('Apr', style: TextStyle(fontSize: 9)),
-                                    Text('Mei', style: TextStyle(fontSize: 9)),
-                                    Text('Jun', style: TextStyle(fontSize: 9)),
-                                    Text('Jul', style: TextStyle(fontSize: 9)),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+
+                    if (sedangMemuat)
+                      const SizedBox(
+                        height: 115,
+                        child: Center(
+                          child: CircularProgressIndicator(),
+                        ),
+                      )
+                    else
+                      grafikBulanan(),
                   ],
                 ),
               ),
 
               const SizedBox(height: 18),
 
-              // KATEGORI TERBANYAK
+              // KATEGORI PENGADUAN
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
@@ -213,17 +337,31 @@ class DashboardAdmin extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Kategori Terbanyak',
+                      'Kategori Pengaduan',
                       style: TextStyle(
                         color: biru,
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
                       ),
                     ),
-                    kategoriItem(Icons.chair, 'Kursi', '13'),
-                    kategoriItem(Icons.table_restaurant, 'Meja', '10'),
-                    kategoriItem(Icons.lightbulb, 'Lampu', '7'),
-                    kategoriItem(Icons.toys, 'Kipas', '8'),
+
+                    const SizedBox(height: 5),
+
+                    if (sedangMemuat)
+                      const Padding(
+                        padding: EdgeInsets.all(15),
+                        child: Center(
+                          child: CircularProgressIndicator(),
+                        ),
+                      )
+                    else
+                      ...kategoriTerurut().map((kategori) {
+                        return kategoriItem(
+                          iconKategori(kategori.key),
+                          kategori.key,
+                          kategori.value.toString(),
+                        );
+                      }),
                   ],
                 ),
               ),
@@ -306,23 +444,151 @@ class DashboardAdmin extends StatelessWidget {
           } else if (index == 1) {
             bukaDaftarPengaduan(context);
           } else if (index == 2) {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const NotifikasiAdmin(),
-    ),
-  );
-} else if (index == 3) {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const ProfilAdmin(),
-    ),
-  );
-}
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const NotifikasiAdmin(),
+              ),
+            );
+          } else if (index == 3) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => const ProfilAdmin(),
+              ),
+            );
+          }
         },
       ),
     );
+  }
+
+  // GRAFIK BULANAN
+  Widget grafikBulanan() {
+    final nilaiTertinggi = jumlahBulanan.isEmpty
+        ? 0
+        : jumlahBulanan.reduce((a, b) => a > b ? a : b);
+
+    final skalaMaksimal = nilaiTertinggi == 0
+        ? 10
+        : ((nilaiTertinggi + 9) ~/ 10) * 10;
+
+    final nilaiTengah = skalaMaksimal ~/ 2;
+
+    return SizedBox(
+      height: 125,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          SizedBox(
+            height: 95,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  skalaMaksimal.toString(),
+                  style: const TextStyle(fontSize: 9),
+                ),
+                Text(
+                  nilaiTengah.toString(),
+                  style: const TextStyle(fontSize: 9),
+                ),
+                const Text(
+                  '0',
+                  style: TextStyle(fontSize: 9),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(width: 7),
+
+          Expanded(
+            child: Column(
+              children: [
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: List.generate(12, (index) {
+                      final jumlah = jumlahBulanan[index];
+
+                      final tinggi = jumlah == 0
+                          ? 2.0
+                          : (jumlah / skalaMaksimal * 85)
+                              .clamp(2.0, 85.0)
+                              .toDouble();
+
+                      return Expanded(
+                        child: Tooltip(
+                          message:
+                              '${namaBulan[index]}: $jumlah pengaduan',
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Container(
+                                width: 10,
+                                height: tinggi,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF5791B5),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+
+                const SizedBox(height: 5),
+
+                Row(
+                  children: List.generate(12, (index) {
+                    return Expanded(
+                      child: Text(
+                        namaBulan[index],
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 8),
+                      ),
+                    );
+                  }),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // MENGURUTKAN KATEGORI DARI TERBANYAK
+  List<MapEntry<String, int>> kategoriTerurut() {
+    final hasil = jumlahKategori.entries.toList();
+
+    hasil.sort((a, b) => b.value.compareTo(a.value));
+
+    return hasil;
+  }
+
+  // ICON SESUAI KATEGORI
+  IconData iconKategori(String nama) {
+    switch (nama.toLowerCase()) {
+      case 'fasilitas':
+        return Icons.apartment;
+
+      case 'kesiswaan':
+        return Icons.groups;
+
+      case 'kurikulum':
+        return Icons.menu_book;
+
+      case 'kebersihan':
+        return Icons.cleaning_services;
+
+      default:
+        return Icons.category;
+    }
   }
 
   // NAVIGASI KE DAFTAR PENGADUAN
@@ -372,18 +638,6 @@ class DashboardAdmin extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  // BATANG GRAFIK
-  Widget tinggiGrafik(double tinggi) {
-    return Container(
-      width: 13,
-      height: tinggi,
-      decoration: BoxDecoration(
-        color: const Color(0xFF5791B5),
-        borderRadius: BorderRadius.circular(3),
       ),
     );
   }

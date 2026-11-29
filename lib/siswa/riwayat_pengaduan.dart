@@ -38,12 +38,17 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
     ambilPengaduan();
   }
 
-  // MENGAMBIL DATA PENGADUAN SISWA LOGIN
+  // =======================================================
+  // MENGAMBIL DATA PENGADUAN DAN TANGGAPAN SISWA
+  // =======================================================
+
   Future<void> ambilPengaduan() async {
-    setState(() {
-      sedangMemuat = true;
-      pesanError = null;
-    });
+    if (mounted) {
+      setState(() {
+        sedangMemuat = true;
+        pesanError = null;
+      });
+    }
 
     try {
       final user = supabase.auth.currentUser;
@@ -52,7 +57,7 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
         throw Exception('Silakan login terlebih dahulu.');
       }
 
-      // Mencari akun yang sedang login
+      // MENCARI AKUN YANG SEDANG LOGIN
       final dataAkun = await supabase
           .from('akun')
           .select('id_akun')
@@ -61,7 +66,7 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
 
       final idAkun = dataAkun['id_akun'];
 
-      // Mencari data siswa
+      // MENCARI DATA SISWA
       final dataSiswa = await supabase
           .from('siswa')
           .select('id_siswa')
@@ -70,7 +75,13 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
 
       final idSiswa = dataSiswa['id_siswa'];
 
-      // Mengambil pengaduan milik siswa tersebut
+      debugPrint('===== RIWAYAT PENGADUAN SISWA =====');
+      debugPrint('ID Akun: $idAkun');
+      debugPrint('ID Siswa: $idSiswa');
+
+      // MENGAMBIL PENGADUAN MILIK SISWA
+      // foto_bukti = foto asli dari Siswa
+      // bukti_path = foto bukti penanganan dari Petugas
       final hasil = await supabase
           .from('pengaduan')
           .select('''
@@ -81,6 +92,7 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
             lokasi,
             deskripsi,
             foto_bukti,
+            bukti_path,
             kategori (
               nama_kategori
             ),
@@ -91,24 +103,87 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
           .eq('id_siswa', idSiswa)
           .order('created_at', ascending: false);
 
+      debugPrint('Jumlah pengaduan: ${hasil.length}');
+
+      // MENGUMPULKAN ID PENGADUAN
+      final List<int> daftarIdPengaduan = hasil
+          .map((item) => (item['id_pengaduan'] as num).toInt())
+          .toList();
+
+      // MENYIMPAN TANGGAPAN BERDASARKAN ID PENGADUAN
+      final Map<int, String> tanggapanPerPengaduan = {};
+
+      // MENGAMBIL TANGGAPAN DARI SUPABASE
+      if (daftarIdPengaduan.isNotEmpty) {
+        final hasilTanggapan = await supabase
+            .from('tanggapan')
+            .select('''
+              id_pengaduan,
+              isi_tanggapan,
+              tanggal_tanggapan
+            ''')
+            .inFilter('id_pengaduan', daftarIdPengaduan)
+            .order('tanggal_tanggapan', ascending: false);
+
+        // TANGGAPAN TERBARU UNTUK SETIAP PENGADUAN
+        for (final item in hasilTanggapan) {
+          final idPengaduan =
+              (item['id_pengaduan'] as num).toInt();
+
+          final isiTanggapan =
+              item['isi_tanggapan']?.toString() ?? '';
+
+          if (isiTanggapan.trim().isNotEmpty) {
+            tanggapanPerPengaduan.putIfAbsent(
+              idPengaduan,
+              () => isiTanggapan,
+            );
+          }
+        }
+      }
+
+      // MEMBUAT DATA UNTUK DITAMPILKAN
       final List<DataPengaduan> dataBaru = [];
 
       for (final item in hasil) {
         final kategoriData = item['kategori'];
         final siswaData = item['siswa'];
 
-        final String kategori =
-            kategoriData is Map
-                ? kategoriData['nama_kategori']?.toString() ?? 'Umum'
-                : 'Umum';
+        final String kategori = kategoriData is Map
+            ? kategoriData['nama_kategori']?.toString() ?? 'Umum'
+            : 'Umum';
 
-        final String namaPengirim =
-            siswaData is Map
-                ? siswaData['nama_siswa']?.toString() ?? 'Siswa'
-                : 'Siswa';
+        final String namaPengirim = siswaData is Map
+            ? siswaData['nama_siswa']?.toString() ?? 'Siswa'
+            : 'Siswa';
 
         final String status =
             item['status_saat_ini']?.toString() ?? 'Menunggu';
+
+        final int idPengaduan =
+            (item['id_pengaduan'] as num).toInt();
+
+        // MENGAMBIL TANGGAPAN SESUAI PENGADUAN
+        final String tanggapan =
+            tanggapanPerPengaduan[idPengaduan] ??
+                'Belum ada tanggapan dari petugas.';
+
+        // FOTO ASLI YANG DIKIRIM SISWA
+        final String fotoAwal =
+            item['foto_bukti']?.toString().trim() ?? '';
+
+        // FOTO BUKTI PENANGANAN DARI PETUGAS
+        final String fotoBuktiPetugas =
+            item['bukti_path']?.toString().trim() ?? '';
+
+        // LOG UNTUK MEMERIKSA DATA FOTO
+        debugPrint('--------------------------------');
+        debugPrint('ID Pengaduan: $idPengaduan');
+        debugPrint('Judul: ${item['judul']}');
+        debugPrint('Foto Siswa: $fotoAwal');
+        debugPrint('Foto Bukti Petugas: $fotoBuktiPetugas');
+        debugPrint('Status: $status');
+        debugPrint('--------------------------------');
 
         dataBaru.add(
           DataPengaduan(
@@ -121,8 +196,9 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
             icon: ikonKategori(kategori),
             deskripsi: item['deskripsi']?.toString() ?? '-',
             pengirim: namaPengirim,
-            tanggapan: 'Belum ada tanggapan dari petugas.',
-            foto: item['foto_bukti']?.toString() ?? '',
+            tanggapan: tanggapan,
+            foto: fotoAwal,
+            fotoBuktiPetugas: fotoBuktiPetugas,
           ),
         );
       }
@@ -133,8 +209,11 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
         daftarPengaduan = dataBaru;
         sedangMemuat = false;
       });
-    } catch (e) {
+
+      debugPrint('===== SELESAI MENGAMBIL PENGADUAN =====');
+    } catch (e, stackTrace) {
       debugPrint('Gagal mengambil pengaduan: $e');
+      debugPrint('Stack trace: $stackTrace');
 
       if (!mounted) return;
 
@@ -145,7 +224,10 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
     }
   }
 
+  // =======================================================
   // FORMAT TANGGAL
+  // =======================================================
+
   String formatTanggal(String tanggal) {
     if (tanggal.isEmpty) return '-';
 
@@ -171,7 +253,10 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
     return '${parsed.day} ${bulan[parsed.month - 1]} ${parsed.year}';
   }
 
+  // =======================================================
   // IKON BERDASARKAN KATEGORI
+  // =======================================================
+
   IconData ikonKategori(String kategori) {
     final nama = kategori.toLowerCase();
 
@@ -191,7 +276,10 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
     return Icons.report_problem_outlined;
   }
 
+  // =======================================================
   // WARNA STATUS
+  // =======================================================
+
   Color warnaStatus(String status) {
     if (status == 'Selesai') {
       return const Color(0xFF4DDB5B);
@@ -202,7 +290,10 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
     return const Color(0xFF8ABDD1);
   }
 
+  // =======================================================
   // FILTER DATA
+  // =======================================================
+
   List<DataPengaduan> get daftarFilter {
     if (filterAktif == 'Semua') {
       return daftarPengaduan;
@@ -212,6 +303,10 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
         .where((data) => data.status == filterAktif)
         .toList();
   }
+
+  // =======================================================
+  // BUILD
+  // =======================================================
 
   @override
   Widget build(BuildContext context) {
@@ -290,7 +385,9 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
                                 Text(
                                   pesanError!,
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 11),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                  ),
                                 ),
                                 const SizedBox(height: 12),
                                 ElevatedButton(
@@ -304,7 +401,8 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
                       : daftarFilter.isEmpty
                           ? Center(
                               child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.center,
                                 children: [
                                   Icon(
                                     Icons.inbox_outlined,
@@ -368,7 +466,10 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
     );
   }
 
+  // =======================================================
   // TOMBOL FILTER
+  // =======================================================
+
   Widget filterButton(String nama) {
     final bool aktif = filterAktif == nama;
 
@@ -405,10 +506,18 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
     );
   }
 
+  // =======================================================
   // KARTU PENGADUAN
+  // =======================================================
+
   Widget kartuPengaduan(DataPengaduan data) {
     return GestureDetector(
       onTap: () {
+        debugPrint('===== MEMBUKA DETAIL PENGADUAN =====');
+        debugPrint('Judul: ${data.judul}');
+        debugPrint('Foto Siswa: ${data.foto}');
+        debugPrint('Foto Petugas: ${data.fotoBuktiPetugas}');
+
         Navigator.push(
           context,
           MaterialPageRoute(
