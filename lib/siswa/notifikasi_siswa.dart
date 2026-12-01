@@ -34,7 +34,10 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     ambilNotifikasi();
   }
 
+  // =======================================================
   // MENGAMBIL NOTIFIKASI DARI SUPABASE
+  // =======================================================
+
   Future<void> ambilNotifikasi() async {
     if (!mounted) return;
 
@@ -107,8 +110,6 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
           .toList();
 
       // 5. AMBIL RIWAYAT STATUS
-      // id_riwayat tidak digunakan karena kolom tersebut
-      // belum ada pada struktur tabel yang kita ketahui.
       final dataRiwayat = await supabase
           .from('riwayat_pengaduan')
           .select(
@@ -175,14 +176,20 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
         hasil.add({
           'judul': judulNotifikasi,
           'deskripsi': deskripsiNotifikasi,
+
+          // WAKTU NOTIFIKASI DARI RIWAYAT STATUS
           'waktu': formatTanggal(
             riwayat['tanggal_pengaduan'],
           ),
+
           'warna': warna,
+
+          // KIRIM WAKTU RIWAYAT KE DETAIL PENGADUAN
           'data': buatDataPengaduan(
             pengaduan,
             status,
             catatan,
+            riwayat['tanggal_pengaduan'],
           ),
         });
       }
@@ -209,11 +216,15 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     }
   }
 
+  // =======================================================
   // MEMBUAT DATA UNTUK HALAMAN DETAIL
+  // =======================================================
+
   DataPengaduan buatDataPengaduan(
     Map<String, dynamic> pengaduan,
     String status,
     String catatan,
+    dynamic tanggalRiwayat,
   ) {
     final kategoriData = pengaduan['kategori'];
 
@@ -224,9 +235,10 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     return DataPengaduan(
       judul: (pengaduan['judul'] ?? '').toString(),
       kategori: kategori,
-      tanggal: formatTanggal(
-        pengaduan['tanggal_pengaduan'],
-      ),
+
+      // WAKTU DETAIL MENGIKUTI WAKTU NOTIFIKASI
+      tanggal: formatTanggal(tanggalRiwayat),
+
       status: status,
       icon: ambilIcon(kategori),
       deskripsi: (pengaduan['deskripsi'] ?? '').toString(),
@@ -238,7 +250,10 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     );
   }
 
+  // =======================================================
   // ICON BERDASARKAN KATEGORI
+  // =======================================================
+
   IconData ambilIcon(String kategori) {
     final nama = kategori.toLowerCase();
 
@@ -255,7 +270,10 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     return Icons.report_problem;
   }
 
-  // FORMAT TANGGAL
+  // =======================================================
+  // FORMAT TANGGAL DAN JAM
+  // =======================================================
+
   String formatTanggal(dynamic tanggal) {
     if (tanggal == null) return '-';
 
@@ -296,6 +314,10 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
       return tanggal.toString();
     }
   }
+
+  // =======================================================
+  // BUILD
+  // =======================================================
 
   @override
   Widget build(BuildContext context) {
@@ -484,7 +506,10 @@ class _NotifikasiSiswaState extends State<NotifikasiSiswa> {
     );
   }
 
+  // =======================================================
   // KARTU NOTIFIKASI
+  // =======================================================
+
   Widget kartuNotifikasi({
     required String judul,
     required String deskripsi,
