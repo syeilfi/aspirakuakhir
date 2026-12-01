@@ -33,6 +33,13 @@ class _DetailPenugasanAdminState
   bool memuatPetugas = true;
   bool menyimpanPenugasan = false;
 
+  bool isAnonim = false;
+  bool identitasAdminTerbuka = false;
+  bool memuatIdentitas = true;
+  bool mengubahIdentitas = false;
+
+  String namaSiswaTampil = 'Anonim';
+
   String? errorPetugas;
 
   late Future<String?> futureFoto;
@@ -49,7 +56,9 @@ class _DetailPenugasanAdminState
     debugPrint('ID PENGADUAN: ${widget.data['id_pengaduan']}');
 
     futureFoto = ambilFoto();
+
     ambilDaftarPetugas();
+    muatIdentitasPengaduan();
   }
 
   @override
@@ -59,13 +68,209 @@ class _DetailPenugasanAdminState
   }
 
   // ==========================================
-  // MENGAMBIL DATA PETUGAS
+  // MEMBACA NILAI BOOLEAN
+  // ==========================================
+  bool nilaiBoolean(dynamic nilai) {
+    if (nilai == true) return true;
+    if (nilai == false || nilai == null) return false;
+
+    return nilai.toString().toLowerCase() == 'true';
+  }
+
+  // ==========================================
+  // MEMUAT IDENTITAS PENGADUAN
+  // ==========================================
+  Future<void> muatIdentitasPengaduan() async {
+    try {
+      final idPengaduan = widget.data['id_pengaduan'];
+
+      final hasil = await supabase
+          .from('pengaduan')
+          .select(
+            'id_siswa, is_anonim, identitas_admin_terbuka',
+          )
+          .eq('id_pengaduan', idPengaduan)
+          .maybeSingle();
+
+      if (hasil == null) {
+        throw Exception('Data pengaduan tidak ditemukan.');
+      }
+
+      final anonim = nilaiBoolean(hasil['is_anonim']);
+
+      final identitasTerbuka =
+          nilaiBoolean(hasil['identitas_admin_terbuka']);
+
+      String nama = 'Informasi belum tersedia';
+
+      final idSiswa = hasil['id_siswa'];
+
+      if (anonim && !identitasTerbuka) {
+        nama = 'Anonim';
+      } else if (idSiswa != null) {
+        final siswa = await supabase
+            .from('siswa')
+            .select('nama_siswa')
+            .eq('id_siswa', idSiswa)
+            .maybeSingle();
+
+        nama = siswa?['nama_siswa']?.toString() ??
+            widget.data['nama_siswa']?.toString() ??
+            'Informasi belum tersedia';
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        isAnonim = anonim;
+        identitasAdminTerbuka = identitasTerbuka;
+        namaSiswaTampil = nama;
+        memuatIdentitas = false;
+      });
+
+      debugPrint('===== IDENTITAS DETAIL ADMIN =====');
+      debugPrint('ANONIM: $isAnonim');
+      debugPrint('IDENTITAS TERBUKA: $identitasAdminTerbuka');
+      debugPrint('NAMA: $namaSiswaTampil');
+    } catch (e) {
+      debugPrint('Gagal memuat identitas detail Admin: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        memuatIdentitas = false;
+        namaSiswaTampil = 'Gagal memuat identitas';
+      });
+    }
+  }
+
+  // ==========================================
+  // LIHAT / SEMBUNYIKAN IDENTITAS
+  // ==========================================
+  Future<void> toggleIdentitasAdmin() async {
+    if (mengubahIdentitas) return;
+
+    setState(() {
+      mengubahIdentitas = true;
+    });
+
+    try {
+      final idPengaduan = widget.data['id_pengaduan'];
+
+      final hasil = await supabase
+          .from('pengaduan')
+          .select(
+            'id_siswa, is_anonim, identitas_admin_terbuka',
+          )
+          .eq('id_pengaduan', idPengaduan)
+          .maybeSingle();
+
+      if (hasil == null) {
+        throw Exception('Data pengaduan tidak ditemukan.');
+      }
+
+      final anonim = nilaiBoolean(hasil['is_anonim']);
+
+      if (!anonim) {
+        throw Exception(
+          'Pengaduan ini tidak menggunakan identitas anonim.',
+        );
+      }
+
+      final statusLama =
+          nilaiBoolean(hasil['identitas_admin_terbuka']);
+
+      final statusBaru = !statusLama;
+
+      String namaBaru = 'Anonim';
+
+      if (statusBaru) {
+        final idSiswa = hasil['id_siswa'];
+
+        if (idSiswa == null) {
+          throw Exception('ID siswa tidak ditemukan.');
+        }
+
+        final siswa = await supabase
+            .from('siswa')
+            .select('nama_siswa')
+            .eq('id_siswa', idSiswa)
+            .maybeSingle();
+
+        if (siswa == null) {
+          throw Exception('Data siswa tidak ditemukan.');
+        }
+
+        namaBaru =
+            siswa['nama_siswa']?.toString() ?? 'Nama tidak tersedia';
+
+        if (namaBaru.trim().isEmpty) {
+          throw Exception('Nama siswa kosong.');
+        }
+      }
+
+      // Hanya mengubah identitas Admin.
+      final update = await supabase
+          .from('pengaduan')
+          .update({
+            'identitas_admin_terbuka': statusBaru,
+          })
+          .eq('id_pengaduan', idPengaduan)
+          .select('id_pengaduan');
+
+      if (update.isEmpty) {
+        throw Exception(
+          'Identitas gagal diperbarui. Periksa izin database.',
+        );
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        isAnonim = true;
+        identitasAdminTerbuka = statusBaru;
+        namaSiswaTampil = namaBaru;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            statusBaru
+                ? 'Identitas siswa berhasil ditampilkan.'
+                : 'Identitas siswa berhasil disembunyikan.',
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Gagal mengubah identitas detail Admin: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengubah identitas: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          mengubahIdentitas = false;
+        });
+      }
+    }
+  }
+
+  // ==========================================
+  // MENGAMBIL DATA PETUGAS AKTIF
   // ==========================================
   Future<void> ambilDaftarPetugas() async {
     try {
       final response = await supabase
           .from('petugas')
-          .select('id_petugas, nama_petugas, jabatan')
+          .select(
+            'id_petugas, nama_petugas, jabatan, akun!inner(status)',
+          )
+          .eq('akun.status', 'aktif')
           .order('nama_petugas');
 
       if (!mounted) return;
@@ -346,6 +551,70 @@ class _DetailPenugasanAdminState
   }
 
   // ==========================================
+  // INFORMASI IDENTITAS SISWA
+  // ==========================================
+  Widget bagianIdentitas() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        barisInformasi(
+          'Dikirim Oleh',
+          memuatIdentitas
+              ? 'Memuat identitas...'
+              : namaSiswaTampil,
+        ),
+
+        if (!memuatIdentitas && isAnonim) ...[
+          const SizedBox(height: 5),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: mengubahIdentitas
+                  ? null
+                  : toggleIdentitasAdmin,
+              style: TextButton.styleFrom(
+                foregroundColor: biru,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 0,
+                  vertical: 4,
+                ),
+                minimumSize: Size.zero,
+                tapTargetSize:
+                    MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: mengubahIdentitas
+                  ? const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : Icon(
+                      identitasAdminTerbuka
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 14,
+                    ),
+              label: Text(
+                mengubahIdentitas
+                    ? 'Memproses...'
+                    : identitasAdminTerbuka
+                        ? 'Sembunyikan Identitas'
+                        : 'Lihat Identitas',
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ==========================================
   // TAMPILAN FOTO
   // ==========================================
   Widget fotoBukti() {
@@ -559,10 +828,7 @@ class _DetailPenugasanAdminState
           const SizedBox(height: 6),
           fotoBukti(),
           const SizedBox(height: 9),
-          barisInformasi(
-            'Dikirim Oleh',
-            ambilData('nama_siswa', 'Informasi belum tersedia'),
-          ),
+          bagianIdentitas(),
         ],
       ),
     );
@@ -923,7 +1189,7 @@ class GelombangKedua extends CustomClipper<Path> {
 }
 
 // ==========================================
-// GELOMBANG PERTAMA (SUDAH DIPERBAIKI)
+// GELOMBANG PERTAMA
 // ==========================================
 class GelombangPertama extends CustomClipper<Path> {
   @override

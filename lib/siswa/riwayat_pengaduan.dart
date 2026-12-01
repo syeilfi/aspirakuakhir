@@ -229,29 +229,34 @@ class _RiwayatPengaduanState extends State<RiwayatPengaduan> {
   // =======================================================
 
   String formatTanggal(String tanggal) {
-    if (tanggal.isEmpty) return '-';
+  if (tanggal.isEmpty) return '-';
 
-    final parsed = DateTime.tryParse(tanggal);
+  // Ambil bagian tanggal saja, tanpa konversi zona waktu
+  final bagianTanggal = tanggal.length >= 10
+      ? tanggal.substring(0, 10)
+      : tanggal;
 
-    if (parsed == null) return tanggal;
+  final parsed = DateTime.tryParse(bagianTanggal);
 
-    const bulan = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ];
+  if (parsed == null) return tanggal;
 
-    return '${parsed.day} ${bulan[parsed.month - 1]} ${parsed.year}';
-  }
+  const bulan = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  return '${parsed.day} ${bulan[parsed.month - 1]} ${parsed.year}';
+}
 
   // =======================================================
   // IKON BERDASARKAN KATEGORI

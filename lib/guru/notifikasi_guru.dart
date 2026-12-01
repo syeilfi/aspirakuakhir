@@ -21,17 +21,24 @@ class NotifItem {
   final JenisNotif jenis;
   final Pengaduan pengaduan;
 
+  // Data tambahan untuk fitur identitas anonim.
+  final String namaSiswaAsli;
+  final bool isAnonim;
+  final bool identitasTerbuka;
+
   const NotifItem({
     required this.judul,
     required this.pesan,
     required this.waktu,
     required this.jenis,
     required this.pengaduan,
+    this.namaSiswaAsli = 'Siswa',
+    this.isAnonim = false,
+    this.identitasTerbuka = false,
   });
 }
 
 /// Penyimpanan notifikasi dari database.
-/// Hanya berisi tugas baru yang status penugasannya Ditugaskan.
 class NotifikasiGuru {
   static final ValueNotifier<List<NotifItem>> items =
       ValueNotifier<List<NotifItem>>([]);
@@ -70,6 +77,8 @@ class _PetugasNotifikasiPageState
   int _page = 1;
   bool _loading = true;
   String? _error;
+
+  final Set<int> _identitasSedangDiubah = {};
 
   @override
   void initState() {
@@ -131,10 +140,6 @@ class _PetugasNotifikasiPageState
       final supabase = Supabase.instance.client;
       final user = supabase.auth.currentUser;
 
-      debugPrint('========== DEBUG NOTIFIKASI PETUGAS ==========');
-      debugPrint('USER LOGIN: ${user?.id}');
-      debugPrint('EMAIL LOGIN: ${user?.email}');
-
       if (user == null) {
         throw Exception(
           'Sesi login tidak ditemukan. Silakan login kembali.',
@@ -148,16 +153,11 @@ class _PetugasNotifikasiPageState
           .eq('auth_user_id', user.id)
           .maybeSingle();
 
-      debugPrint('DATA AKUN LOGIN: $akun');
-
       if (akun == null) {
         throw Exception('Data akun petugas tidak ditemukan.');
       }
 
       final idAkun = akun['id_akun'];
-
-      debugPrint('ID AKUN LOGIN: $idAkun');
-      debugPrint('USERNAME LOGIN: ${akun['username']}');
 
       // 2. Cari ID petugas.
       final petugas = await supabase
@@ -166,38 +166,13 @@ class _PetugasNotifikasiPageState
           .eq('id_akun', idAkun)
           .maybeSingle();
 
-      debugPrint('DATA PETUGAS LOGIN: $petugas');
-
       if (petugas == null) {
         throw Exception('Data petugas tidak ditemukan.');
       }
 
       final idPetugas = petugas['id_petugas'];
 
-      debugPrint('ID PETUGAS LOGIN: $idPetugas');
-      debugPrint('NAMA PETUGAS: ${petugas['nama_petugas']}');
-
-      // 3. Ambil semua penugasan milik petugas terlebih dahulu.
-      // Pemeriksaan ini membantu mengetahui apakah data terbaca
-      // sebelum difilter berdasarkan status Ditugaskan.
-      final semuaPenugasan = await supabase
-          .from('penugasan')
-          .select('''
-            id_penugasan,
-            id_pengaduan,
-            id_petugas,
-            tanggal_penugasan,
-            status_penugasan
-          ''')
-          .eq('id_petugas', idPetugas)
-          .order('tanggal_penugasan', ascending: false);
-
-      debugPrint('SEMUA PENUGASAN PETUGAS: $semuaPenugasan');
-      debugPrint(
-        'JUMLAH SEMUA PENUGASAN: ${semuaPenugasan.length}',
-      );
-
-      // 4. Ambil hanya tugas baru berstatus Ditugaskan.
+      // 3. Ambil penugasan milik petugas.
       final hasil = await supabase
           .from('penugasan')
           .select('''
@@ -215,6 +190,8 @@ class _PetugasNotifikasiPageState
               lokasi,
               deskripsi,
               foto_bukti,
+              is_anonim,
+              identitas_guru_terbuka,
               kategori (nama_kategori)
             )
           ''')
@@ -222,31 +199,17 @@ class _PetugasNotifikasiPageState
           .ilike('status_penugasan', 'Ditugaskan')
           .order('tanggal_penugasan', ascending: false);
 
-      debugPrint('HASIL QUERY NOTIFIKASI: $hasil');
-      debugPrint('JUMLAH TUGAS BARU: ${hasil.length}');
-
       final List<NotifItem> daftar = [];
 
       for (final item in hasil) {
-        debugPrint('------------------------------------------');
-        debugPrint('DATA ITEM PENUGASAN: $item');
-
         dynamic laporan = item['pengaduan'];
 
         if (laporan is List) {
-          if (laporan.isEmpty) {
-            debugPrint('RELATION PENGADUAN KOSONG');
-            continue;
-          }
+          if (laporan.isEmpty) continue;
           laporan = laporan.first;
         }
 
-        if (laporan is! Map) {
-          debugPrint('RELATION PENGADUAN TIDAK VALID: $laporan');
-          continue;
-        }
-
-        debugPrint('DATA PENGADUAN: $laporan');
+        if (laporan is! Map) continue;
 
         final judul = (laporan['judul'] ?? 'Pengaduan').toString();
 
@@ -258,6 +221,7 @@ class _PetugasNotifikasiPageState
           kondisi = 'Rusak';
         }
 
+        // Ambil kategori.
         final kategoriData = laporan['kategori'];
         String kategori = 'Umum';
 
@@ -271,9 +235,21 @@ class _PetugasNotifikasiPageState
                   .toString();
         }
 
-        String pengirim = 'Siswa';
+        // ===================================================
+        // IDENTITAS ANONIM
+        // ===================================================
+
+        final bool isAnonim = laporan['is_anonim'] == true;
+
+        final bool identitasTerbuka =
+            laporan['identitas_guru_terbuka'] == true;
+
+        String namaSiswaAsli = 'Siswa';
+
         final idSiswa = laporan['id_siswa'];
 
+        // Nama asli diambil dari database, tetapi hanya
+        // ditampilkan jika bukan anonim atau sudah dibuka Guru.
         if (idSiswa != null) {
           try {
             final dataSiswa = await supabase
@@ -282,16 +258,23 @@ class _PetugasNotifikasiPageState
                 .eq('id_siswa', idSiswa)
                 .maybeSingle();
 
-            debugPrint('DATA SISWA: $dataSiswa');
-
             if (dataSiswa != null) {
-              pengirim =
+              namaSiswaAsli =
                   (dataSiswa['nama_siswa'] ?? 'Siswa').toString();
             }
           } catch (e) {
             debugPrint('GAGAL MENGAMBIL NAMA SISWA: $e');
           }
         }
+
+        final String pengirim =
+            isAnonim && !identitasTerbuka
+                ? 'Anonim'
+                : namaSiswaAsli;
+
+        // ===================================================
+        // JENIS BARANG
+        // ===================================================
 
         final judulLower = judul.toLowerCase();
 
@@ -304,6 +287,10 @@ class _PetugasNotifikasiPageState
         } else if (judulLower.contains('kipas')) {
           jenis = JenisBarang.kipas;
         }
+
+        // ===================================================
+        // TANGGAL
+        // ===================================================
 
         String tanggalPengaduan = '-';
         final tanggalMentah = laporan['tanggal_pengaduan'];
@@ -335,6 +322,10 @@ class _PetugasNotifikasiPageState
 
         final idPenugasan = _ambilId(item['id_penugasan']);
 
+        // ===================================================
+        // MEMBUAT DATA PENGADUAN
+        // ===================================================
+
         final pengaduan = Pengaduan(
           idPengaduan: idPengaduan,
           idPenugasan: idPenugasan,
@@ -348,15 +339,21 @@ class _PetugasNotifikasiPageState
           pengirim: pengirim,
           lokasi: (laporan['lokasi'] ?? '-').toString(),
           fotoBukti: (laporan['foto_bukti'] ?? '').toString(),
+          isAnonim: isAnonim,
         );
 
         daftar.add(
           NotifItem(
             judul: 'Tugas Baru',
-            pesan: 'Anda ditugaskan untuk menangani pengaduan\n$pengirim',
+            pesan: isAnonim && !identitasTerbuka
+                ? 'Anda ditugaskan untuk menangani pengaduan\nIdentitas disembunyikan'
+                : 'Anda ditugaskan untuk menangani pengaduan\n$pengirim',
             waktu: _formatWaktu(waktuNotifikasi),
             jenis: JenisNotif.tugasBaru,
             pengaduan: pengaduan,
+            namaSiswaAsli: namaSiswaAsli,
+            isAnonim: isAnonim,
+            identitasTerbuka: identitasTerbuka,
           ),
         );
       }
@@ -369,9 +366,6 @@ class _PetugasNotifikasiPageState
         _loading = false;
         _page = 1;
       });
-
-      debugPrint('JUMLAH NOTIFIKASI YANG DITAMPILKAN: ${daftar.length}');
-      debugPrint('========== SELESAI DEBUG NOTIFIKASI ==========');
     } catch (e, stackTrace) {
       debugPrint('GAGAL MEMUAT NOTIFIKASI: $e');
       debugPrint('STACK TRACE: $stackTrace');
@@ -382,6 +376,105 @@ class _PetugasNotifikasiPageState
         _error = e.toString();
         _loading = false;
       });
+    }
+  }
+
+  // =======================================================
+  // LIHAT / SEMBUNYIKAN IDENTITAS GURU
+  // =======================================================
+
+  Future<void> _ubahIdentitas(NotifItem item) async {
+    final idPengaduan = item.pengaduan.idPengaduan;
+
+    if (idPengaduan == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('ID pengaduan tidak ditemukan.'),
+        ),
+      );
+      return;
+    }
+
+    if (_identitasSedangDiubah.contains(idPengaduan)) return;
+
+    setState(() {
+      _identitasSedangDiubah.add(idPengaduan);
+    });
+
+    final bool statusBaru = !item.identitasTerbuka;
+
+    try {
+      final supabase = Supabase.instance.client;
+
+      // Hanya mengubah pengaturan identitas milik Guru.
+      await supabase
+          .from('pengaduan')
+          .update({
+            'identitas_guru_terbuka': statusBaru,
+          })
+          .eq('id_pengaduan', idPengaduan);
+
+      final namaTampilan =
+          statusBaru ? item.namaSiswaAsli : 'Anonim';
+
+      final pengaduanBaru = item.pengaduan.copyWith(
+        pengirim: namaTampilan,
+      );
+
+      final itemBaru = NotifItem(
+        judul: item.judul,
+        pesan: statusBaru
+            ? 'Anda ditugaskan untuk menangani pengaduan\n$namaTampilan'
+            : 'Anda ditugaskan untuk menangani pengaduan\nIdentitas disembunyikan',
+        waktu: item.waktu,
+        jenis: item.jenis,
+        pengaduan: pengaduanBaru,
+        namaSiswaAsli: item.namaSiswaAsli,
+        isAnonim: item.isAnonim,
+        identitasTerbuka: statusBaru,
+      );
+
+      final daftarBaru =
+          List<NotifItem>.from(NotifikasiGuru.items.value);
+
+      final index = daftarBaru.indexWhere(
+        (e) => e.pengaduan.idPengaduan == idPengaduan,
+      );
+
+      if (index != -1) {
+        daftarBaru[index] = itemBaru;
+        NotifikasiGuru.items.value = daftarBaru;
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            statusBaru
+                ? 'Identitas siswa berhasil ditampilkan.'
+                : 'Identitas siswa berhasil disembunyikan.',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      debugPrint('GAGAL MENGUBAH IDENTITAS: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengubah identitas: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _identitasSedangDiubah.remove(idPengaduan);
+        });
+      }
     }
   }
 
@@ -509,12 +602,22 @@ class _PetugasNotifikasiPageState
   // ================= ITEM =================
 
   Widget _buildItem(NotifItem item) {
+    final idPengaduan = item.pengaduan.idPengaduan;
+
+    final sedangDiubah = idPengaduan != null &&
+        _identitasSedangDiubah.contains(idPengaduan);
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _bukaDetail(item),
       child: Container(
-        height: 58,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
+        constraints: BoxConstraints(
+          minHeight: item.isAnonim ? 94 : 58,
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 6,
+          vertical: 7,
+        ),
         decoration: BoxDecoration(
           color: cardBg,
           borderRadius: BorderRadius.circular(9),
@@ -538,42 +641,84 @@ class _PetugasNotifikasiPageState
             ),
             const SizedBox(width: 6),
             Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      item.judul,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: navy,
-                        height: 1.1,
-                      ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    item.judul,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: navy,
+                      height: 1.1,
                     ),
-                    Text(
-                      item.pesan,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFF1A1A1A),
-                        height: 1.1,
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    item.pesan,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF1A1A1A),
+                      height: 1.2,
                     ),
-                    Text(
-                      item.waktu,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFF1A1A1A),
-                        height: 1.3,
+                  ),
+                  Text(
+                    item.waktu,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF1A1A1A),
+                      height: 1.3,
+                    ),
+                  ),
+
+                  // Tombol hanya muncul untuk pengaduan anonim.
+                  if (item.isAnonim) ...[
+                    const SizedBox(height: 5),
+                    GestureDetector(
+                      onTap: sedangDiubah
+                          ? null
+                          : () => _ubahIdentitas(item),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (sedangDiubah)
+                            const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
+                                color: navy,
+                              ),
+                            )
+                          else
+                            Icon(
+                              item.identitasTerbuka
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
+                              size: 13,
+                              color: navy,
+                            ),
+                          const SizedBox(width: 4),
+                          Text(
+                            sedangDiubah
+                                ? 'Memproses...'
+                                : item.identitasTerbuka
+                                    ? 'Sembunyikan Identitas'
+                                    : 'Lihat Identitas',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: navy,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
             const SizedBox(width: 6),

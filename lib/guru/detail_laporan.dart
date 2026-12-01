@@ -37,14 +37,208 @@ class _DetailLaporanState extends State<DetailLaporan> {
   late Future<String?> _fotoFuture;
   late Future<List<Map<String, dynamic>>> _riwayatFuture;
 
+  // IDENTITAS PENGIRIM
+  String _namaPengirim = '';
+  bool _identitasTerbuka = false;
+  bool _sedangMemuatIdentitas = false;
+
   @override
   void initState() {
     super.initState();
 
     d = widget.data ?? Pengaduan.contohDesain;
 
+    _namaPengirim = d.pengirim;
+
+    _identitasTerbuka =
+        d.isAnonim &&
+        d.pengirim.trim().toLowerCase() != 'anonim';
+
     _fotoFuture = _ambilFoto();
     _riwayatFuture = _ambilRiwayat();
+  }
+
+  // ======================================================
+  // LIHAT / SEMBUNYIKAN IDENTITAS PENGIRIM
+  // ======================================================
+
+  Future<void> _toggleIdentitas() async {
+    if (d.idPengaduan == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('ID pengaduan tidak ditemukan.'),
+        ),
+      );
+      return;
+    }
+
+    if (_sedangMemuatIdentitas) return;
+
+    final supabase = Supabase.instance.client;
+    final nextValue = !_identitasTerbuka;
+
+    setState(() {
+      _sedangMemuatIdentitas = true;
+    });
+
+    try {
+      String namaBaru = 'Anonim';
+
+      if (nextValue) {
+        // Ambil ID siswa dari pengaduan.
+        final dataPengaduan = await supabase
+            .from('pengaduan')
+            .select('id_siswa')
+            .eq('id_pengaduan', d.idPengaduan!)
+            .maybeSingle();
+
+        if (dataPengaduan == null ||
+            dataPengaduan['id_siswa'] == null) {
+          throw Exception('Data siswa tidak ditemukan.');
+        }
+
+        final idSiswa = dataPengaduan['id_siswa'];
+
+        // Ambil nama siswa.
+        final dataSiswa = await supabase
+            .from('siswa')
+            .select('nama_siswa')
+            .eq('id_siswa', idSiswa)
+            .maybeSingle();
+
+        if (dataSiswa == null) {
+          throw Exception('Nama siswa tidak ditemukan.');
+        }
+
+        namaBaru =
+            (dataSiswa['nama_siswa'] ?? 'Anonim').toString();
+
+        if (namaBaru.trim().isEmpty) {
+          namaBaru = 'Anonim';
+        }
+      }
+
+      // Update khusus identitas Guru.
+      await supabase
+          .from('pengaduan')
+          .update({
+            'identitas_guru_terbuka': nextValue,
+          })
+          .eq('id_pengaduan', d.idPengaduan!);
+
+      if (!mounted) return;
+
+      setState(() {
+        _identitasTerbuka = nextValue;
+        _namaPengirim = namaBaru;
+        _sedangMemuatIdentitas = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nextValue
+                ? 'Identitas pengirim berhasil ditampilkan.'
+                : 'Identitas pengirim berhasil disembunyikan.',
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Gagal mengubah identitas: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        _sedangMemuatIdentitas = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengubah identitas: $e'),
+        ),
+      );
+    }
+  }
+
+  // ======================================================
+  // TAMPILAN IDENTITAS PENGIRIM
+  // ======================================================
+
+  Widget _buildIdentitasPengirim() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _label('Dikirim Oleh :'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _namaPengirim.isEmpty
+                    ? 'Anonim'
+                    : _namaPengirim,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: textDark,
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        if (d.isAnonim) ...[
+          const SizedBox(height: 9),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _sedangMemuatIdentitas
+                  ? null
+                  : _toggleIdentitas,
+              icon: _sedangMemuatIdentitas
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: navy,
+                      ),
+                    )
+                  : Icon(
+                      _identitasTerbuka
+                          ? Icons.visibility_off
+                          : Icons.visibility,
+                      size: 17,
+                    ),
+              label: Text(
+                _sedangMemuatIdentitas
+                    ? 'Memuat...'
+                    : _identitasTerbuka
+                        ? 'Sembunyikan Identitas'
+                        : 'Lihat Identitas',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: navy,
+                side: const BorderSide(
+                  color: lihatBorder,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(7),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   // ======================================================
@@ -56,7 +250,8 @@ class _DetailLaporanState extends State<DetailLaporan> {
 
     if (path.isEmpty) return null;
 
-    if (path.startsWith('http://') || path.startsWith('https://')) {
+    if (path.startsWith('http://') ||
+        path.startsWith('https://')) {
       return path;
     }
 
@@ -157,12 +352,8 @@ class _DetailLaporanState extends State<DetailLaporan> {
               _buildTopBar(context),
               const SizedBox(height: 38),
               _buildCard(),
-
-              // TIMELINE UNTUK STATUS MENUNGGU
               _buildRiwayatTimeline(),
-
               const SizedBox(height: 20),
-
               if (!_sudahSelesai) _buildButton(context),
             ],
           ),
@@ -183,7 +374,8 @@ class _DetailLaporanState extends State<DetailLaporan> {
     return FutureBuilder<String?>(
       future: _fotoFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState ==
+            ConnectionState.waiting) {
           return Container(
             height: height,
             width: width,
@@ -225,7 +417,11 @@ class _DetailLaporanState extends State<DetailLaporan> {
     );
   }
 
-  Widget _placeholderFoto(double height, double width, double radius) {
+  Widget _placeholderFoto(
+    double height,
+    double width,
+    double radius,
+  ) {
     return Container(
       height: height,
       width: width,
@@ -248,7 +444,9 @@ class _DetailLaporanState extends State<DetailLaporan> {
 
   Widget _buildLihatSaja(BuildContext context) {
     final warnaStatus =
-        d.status == StatusPengaduan.selesai ? warnaSelesai : warnaProses;
+        d.status == StatusPengaduan.selesai
+            ? warnaSelesai
+            : warnaProses;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -257,12 +455,18 @@ class _DetailLaporanState extends State<DetailLaporan> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 18, 14, 18),
+              padding: const EdgeInsets.fromLTRB(
+                14, 18, 14, 18,
+              ),
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.arrow_back, color: navy),
+                    onPressed: () =>
+                        Navigator.maybePop(context),
+                    icon: const Icon(
+                      Icons.arrow_back,
+                      color: navy,
+                    ),
                   ),
                   const Text(
                     'Detail Pengaduan',
@@ -277,7 +481,9 @@ class _DetailLaporanState extends State<DetailLaporan> {
             ),
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -290,7 +496,8 @@ class _DetailLaporanState extends State<DetailLaporan> {
                         borderRadius: BorderRadius.circular(9),
                       ),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
@@ -311,13 +518,15 @@ class _DetailLaporanState extends State<DetailLaporan> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       d.judul,
                                       style: const TextStyle(
                                         fontSize: 13,
-                                        fontWeight: FontWeight.bold,
+                                        fontWeight:
+                                            FontWeight.bold,
                                         color: navy,
                                       ),
                                     ),
@@ -339,13 +548,15 @@ class _DetailLaporanState extends State<DetailLaporan> {
                                 ),
                               ),
                               Container(
-                                padding: const EdgeInsets.symmetric(
+                                padding:
+                                    const EdgeInsets.symmetric(
                                   horizontal: 10,
                                   vertical: 5,
                                 ),
                                 decoration: BoxDecoration(
                                   color: warnaStatus,
-                                  borderRadius: BorderRadius.circular(15),
+                                  borderRadius:
+                                      BorderRadius.circular(15),
                                 ),
                                 child: Text(
                                   d.status.label,
@@ -392,12 +603,12 @@ class _DetailLaporanState extends State<DetailLaporan> {
                             radius: 8,
                           ),
                           const SizedBox(height: 15),
-                          _barisLihat('Dikirim Oleh:', d.pengirim),
+                          _buildIdentitasPengirim(),
                         ],
                       ),
                     ),
 
-                    // TIMELINE UNTUK STATUS PROSES DAN SELESAI
+                    // TIMELINE STATUS PROSES DAN SELESAI
                     _buildRiwayatTimeline(),
 
                     const SizedBox(height: 20),
@@ -466,7 +677,8 @@ class _DetailLaporanState extends State<DetailLaporan> {
               ),
               const SizedBox(height: 18),
 
-              if (snapshot.connectionState == ConnectionState.waiting)
+              if (snapshot.connectionState ==
+                  ConnectionState.waiting)
                 const Center(
                   child: CircularProgressIndicator(
                     color: navy,
@@ -476,14 +688,18 @@ class _DetailLaporanState extends State<DetailLaporan> {
               else if (snapshot.hasError)
                 const Text(
                   'Gagal memuat riwayat pengaduan.',
-                  style: TextStyle(fontSize: 11, color: Colors.red),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.red,
+                  ),
                 )
               else
                 ...List.generate(daftarStatus.length, (index) {
                   final item = daftarStatus[index];
                   final namaStatus = item['status']!;
 
-                  final riwayatStatus = semuaRiwayat.where((r) {
+                  final riwayatStatus =
+                      semuaRiwayat.where((r) {
                     return (r['status'] ?? '')
                             .toString()
                             .trim()
@@ -491,21 +707,26 @@ class _DetailLaporanState extends State<DetailLaporan> {
                         namaStatus.toLowerCase();
                   }).toList();
 
-                  final riwayatTerakhir = riwayatStatus.isNotEmpty
-                      ? riwayatStatus.last
-                      : null;
+                  final riwayatTerakhir =
+                      riwayatStatus.isNotEmpty
+                          ? riwayatStatus.last
+                          : null;
 
                   final sudahDilalui =
-                      index <= _statusAktif || riwayatTerakhir != null;
+                      index <= _statusAktif ||
+                      riwayatTerakhir != null;
 
                   final sedangAktif = index == _statusAktif;
 
                   final warna = !sudahDilalui
                       ? Colors.grey.shade400
-                      : (sedangAktif ? warnaProses : warnaSelesai);
+                      : (sedangAktif
+                          ? warnaProses
+                          : warnaSelesai);
 
                   final tanggal = _formatTanggal(
-                    riwayatTerakhir?['tanggal_pengaduan']?.toString(),
+                    riwayatTerakhir?['tanggal_pengaduan']
+                        ?.toString(),
                   );
 
                   final catatan =
@@ -514,7 +735,8 @@ class _DetailLaporanState extends State<DetailLaporan> {
                           .trim();
 
                   return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment:
+                        CrossAxisAlignment.start,
                     children: [
                       SizedBox(
                         width: 28,
@@ -555,9 +777,12 @@ class _DetailLaporanState extends State<DetailLaporan> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Padding(
-                          padding: const EdgeInsets.only(bottom: 22),
+                          padding: const EdgeInsets.only(
+                            bottom: 22,
+                          ),
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment:
+                                CrossAxisAlignment.start,
                             children: [
                               Text(
                                 item['judul']!,
@@ -591,10 +816,12 @@ class _DetailLaporanState extends State<DetailLaporan> {
                                 const SizedBox(height: 7),
                                 Container(
                                   width: double.infinity,
-                                  padding: const EdgeInsets.all(9),
+                                  padding:
+                                      const EdgeInsets.all(9),
                                   decoration: BoxDecoration(
                                     color: kotakHijau,
-                                    borderRadius: BorderRadius.circular(7),
+                                    borderRadius:
+                                        BorderRadius.circular(7),
                                   ),
                                   child: Text(
                                     catatan,
@@ -693,7 +920,10 @@ class _DetailLaporanState extends State<DetailLaporan> {
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: cardBorder, width: 1),
+        border: Border.all(
+          color: cardBorder,
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.12),
@@ -714,7 +944,9 @@ class _DetailLaporanState extends State<DetailLaporan> {
           ),
           const SizedBox(height: 11),
           Padding(
-            padding: const EdgeInsets.fromLTRB(25, 0, 14, 20),
+            padding: const EdgeInsets.fromLTRB(
+              25, 0, 14, 20,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -735,21 +967,7 @@ class _DetailLaporanState extends State<DetailLaporan> {
                 const SizedBox(height: 14),
                 _buildFotoBaris(),
                 const SizedBox(height: 26),
-                Row(
-                  children: [
-                    _label('Dikirim Oleh :'),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        d.pengirim,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: textDark,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                _buildIdentitasPengirim(),
               ],
             ),
           ),
@@ -783,8 +1001,10 @@ class _DetailLaporanState extends State<DetailLaporan> {
             child: SizedBox(
               height: 51,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment:
+                    CrossAxisAlignment.start,
+                mainAxisAlignment:
+                    MainAxisAlignment.spaceBetween,
                 children: [
                   FittedBox(
                     fit: BoxFit.scaleDown,
@@ -800,11 +1020,13 @@ class _DetailLaporanState extends State<DetailLaporan> {
                     ),
                   ),
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment:
+                        CrossAxisAlignment.end,
                     children: [
                       Expanded(
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
@@ -829,13 +1051,19 @@ class _DetailLaporanState extends State<DetailLaporan> {
                         ),
                       ),
                       Container(
-                        constraints: const BoxConstraints(minWidth: 68),
+                        constraints: const BoxConstraints(
+                          minWidth: 68,
+                        ),
                         height: 19,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        padding:
+                            const EdgeInsets.symmetric(
+                          horizontal: 8,
+                        ),
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: badgeBg,
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius:
+                              BorderRadius.circular(10),
                           border: Border.all(
                             color: badgeBorder,
                             width: 1,
@@ -876,7 +1104,10 @@ class _DetailLaporanState extends State<DetailLaporan> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 64, child: _label(label)),
+        SizedBox(
+          width: 64,
+          child: _label(label),
+        ),
         Expanded(
           child: Text(
             value.isEmpty ? '-' : value,

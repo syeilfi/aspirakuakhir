@@ -23,7 +23,9 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
 
   String? kategori;
   DateTime tanggal = DateTime.now();
+
   bool sedangMengirim = false;
+  bool kirimAnonim = false;
 
   final Color biru = const Color(0xFF35699F);
   final Color biruMuda = const Color(0xFF65A9C3);
@@ -163,103 +165,105 @@ class _BuatPengaduanState extends State<BuatPengaduan> {
   }
 
   // KIRIM PENGADUAN KE SUPABASE
-  
-Future<void> kirimPengaduan() async {
-  if (sedangMengirim) return;
+  Future<void> kirimPengaduan() async {
+    if (sedangMengirim) return;
 
-  if (kategori == null ||
-    lokasiController.text.trim().isEmpty ||
-    deskripsiController.text.trim().isEmpty ||
-    fotoBukti == null) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text(
-        'Lengkapi semua data dan ambil foto bukti terlebih dahulu ya.',
-      ),
-    ),
-  );
-  return;
-}
-
-  setState(() {
-    sedangMengirim = true;
-  });
-
-  try {
-    final idSiswa = await ambilIdSiswa();
-    final idKategori = await ambilIdKategori();
-
-    final pathFoto = await uploadFoto(idSiswa);
-
-    final tanggalDatabase =
-        '${tanggal.year.toString().padLeft(4, '0')}-'
-        '${tanggal.month.toString().padLeft(2, '0')}-'
-        '${tanggal.day.toString().padLeft(2, '0')}';
-
-    // SIMPAN PENGADUAN TERLEBIH DAHULU
-    final hasilPengaduan = await supabase
-        .from('pengaduan')
-        .insert({
-          'id_siswa': idSiswa,
-          'id_kategori': idKategori,
-          'judul': 'Pengaduan $kategori',
-          'tanggal_pengaduan': tanggalDatabase,
-          'status_saat_ini': 'Menunggu',
-          'lokasi': lokasiController.text.trim(),
-          'deskripsi': deskripsiController.text.trim(),
-          'foto_bukti': pathFoto,
-        })
-        .select('id_pengaduan')
-        .single();
-
-    final idPengaduan =
-        (hasilPengaduan['id_pengaduan'] as num).toInt();
-
-    debugPrint('PENGADUAN BERHASIL: $idPengaduan');
-
-    // SIMPAN RIWAYAT SECARA TERPISAH
-    try {
-      await supabase.from('riwayat_pengaduan').insert({
-        'id_pengaduan': idPengaduan,
-        'status': 'Menunggu',
-        'tanggal_pengaduan': DateTime.now().toIso8601String(),
-        'catatan': 'Pengaduan berhasil dikirim.',
-      });
-
-      debugPrint('RIWAYAT BERHASIL DISIMPAN');
-    } catch (e) {
-      debugPrint('GAGAL MENYIMPAN RIWAYAT: $e');
+    if (kategori == null ||
+        lokasiController.text.trim().isEmpty ||
+        deskripsiController.text.trim().isEmpty ||
+        fotoBukti == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Lengkapi semua data dan ambil foto bukti terlebih dahulu ya.',
+          ),
+        ),
+      );
+      return;
     }
 
-    if (!mounted) return;
+    setState(() {
+      sedangMengirim = true;
+    });
 
-    // TETAP KE HALAMAN BERHASIL KARENA PENGADUAN SUDAH TERSIMPAN
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const PengaduanTerkirim(),
-      ),
-    );
-  } catch (e) {
-    debugPrint('ERROR KIRIM PENGADUAN: $e');
+    try {
+      final idSiswa = await ambilIdSiswa();
+      final idKategori = await ambilIdKategori();
 
-    if (!mounted) return;
+      final pathFoto = await uploadFoto(idSiswa);
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Gagal mengirim pengaduan: $e'),
-        duration: const Duration(seconds: 8),
-      ),
-    );
-  } finally {
-    if (mounted) {
-      setState(() {
-        sedangMengirim = false;
-      });
+      final tanggalDatabase =
+          '${tanggal.year.toString().padLeft(4, '0')}-'
+          '${tanggal.month.toString().padLeft(2, '0')}-'
+          '${tanggal.day.toString().padLeft(2, '0')}';
+
+      debugPrint('TANGGAL DIPILIH: $tanggal');
+      debugPrint('TANGGAL DIKIRIM: $tanggalDatabase');
+      debugPrint('STATUS ANONIM: $kirimAnonim');
+
+      // SIMPAN PENGADUAN
+      final hasilPengaduan = await supabase
+          .from('pengaduan')
+          .insert({
+            'id_siswa': idSiswa,
+            'id_kategori': idKategori,
+            'judul': 'Pengaduan $kategori',
+            'tanggal_pengaduan': tanggalDatabase,
+            'status_saat_ini': 'Menunggu',
+            'lokasi': lokasiController.text.trim(),
+            'deskripsi': deskripsiController.text.trim(),
+            'foto_bukti': pathFoto,
+            'is_anonim': kirimAnonim,
+          })
+          .select('id_pengaduan')
+          .single();
+
+      final idPengaduan =
+          (hasilPengaduan['id_pengaduan'] as num).toInt();
+
+      debugPrint('PENGADUAN BERHASIL: $idPengaduan');
+
+      // SIMPAN RIWAYAT
+      try {
+        await supabase.from('riwayat_pengaduan').insert({
+          'id_pengaduan': idPengaduan,
+          'status': 'Menunggu',
+          'tanggal_pengaduan': DateTime.now().toIso8601String(),
+          'catatan': 'Pengaduan berhasil dikirim.',
+        });
+
+        debugPrint('RIWAYAT BERHASIL DISIMPAN');
+      } catch (e) {
+        debugPrint('GAGAL MENYIMPAN RIWAYAT: $e');
+      }
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const PengaduanTerkirim(),
+        ),
+      );
+    } catch (e) {
+      debugPrint('ERROR KIRIM PENGADUAN: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengirim pengaduan: $e'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          sedangMengirim = false;
+        });
+      }
     }
   }
-}
-
 
   @override
   Widget build(BuildContext context) {
@@ -328,8 +332,8 @@ Future<void> kirimPengaduan() async {
                     child: Text('Kurikulum'),
                   ),
                   DropdownMenuItem(
-                    value: 'Kebersihan',
-                    child: Text('Kebersihan'),
+                    value: 'Humas',
+                    child: Text('Humas'),
                   ),
                 ],
                 onChanged: (value) {
@@ -524,6 +528,63 @@ Future<void> kirimPengaduan() async {
                             ],
                           ),
                         ),
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // PILIHAN PENGADUAN ANONIM
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF5F8F9),
+                  border: Border.all(
+                    color: const Color(0xFFDCE5E8),
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      activeColor: biru,
+                      value: kirimAnonim,
+                      onChanged: sedangMengirim
+                          ? null
+                          : (value) {
+                              setState(() {
+                                kirimAnonim = value ?? false;
+                              });
+                            },
+                      title: const Text(
+                        'Kirim sebagai Anonim',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Identitas kamu akan disembunyikan dari tampilan Guru/Petugas.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.black54,
+                        ),
+                      ),
+                    ),
+                    if (kirimAnonim)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 8, top: 4),
+                        child: Text(
+                          'Pengaduan tetap menyimpan identitasmu secara pribadi agar Admin dapat melakukan verifikasi.',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.black54,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
 

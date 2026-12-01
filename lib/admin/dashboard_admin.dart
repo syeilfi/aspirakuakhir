@@ -2,8 +2,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'tambah_siswa.dart';
-import 'tambah_guru.dart';
 import 'daftar_siswa.dart';
 import 'daftar_guru.dart';
 import 'daftar_pengaduan.dart';
@@ -28,7 +26,11 @@ class _DashboardAdminState extends State<DashboardAdmin> {
   int jumlahProses = 0;
   int jumlahSelesai = 0;
 
+  int jumlahSiswa = 0;
+  int jumlahGuru = 0;
+
   bool sedangMemuat = true;
+  bool sedangMemuatAkun = true;
 
   // STATISTIK BULANAN
   final int tahunStatistik = 2026;
@@ -42,149 +44,193 @@ class _DashboardAdminState extends State<DashboardAdmin> {
   List<int> jumlahBulanan = List.filled(12, 0);
 
   // KATEGORI PENGADUAN
+  // Tetap menggunakan kategori dari kode asli kamu.
   final List<String> daftarKategori = [
     'Fasilitas',
     'Kesiswaan',
     'Kurikulum',
-    'Kebersihan',
+    'Humas',
   ];
 
   Map<String, int> jumlahKategori = {
     'Fasilitas': 0,
     'Kesiswaan': 0,
     'Kurikulum': 0,
-    'Kebersihan': 0,
+    'Humas': 0,
   };
 
   @override
   void initState() {
     super.initState();
+
     ambilDataDashboard();
+    ambilJumlahAkun();
   }
 
-  // MENGAMBIL SEMUA DATA DASHBOARD DARI SUPABASE
-  
-Future<void> ambilDataDashboard() async {
-  try {
-    // Mengambil semua data pengaduan
-    final data = await supabase
-        .from('pengaduan')
-        .select(
-          'id_pengaduan, status_saat_ini, tanggal_pengaduan, '
-          'id_kategori, kategori(nama_kategori)',
-        );
+  // ==========================================
+  // MENGAMBIL JUMLAH SISWA DAN GURU
+  // ==========================================
+  Future<void> ambilJumlahAkun() async {
+    try {
+      final dataSiswa = await supabase
+          .from('siswa')
+          .select('id_siswa');
 
-    // Mengambil ID pengaduan yang sudah ditugaskan Admin
-    final dataPenugasan = await supabase
-        .from('penugasan')
-        .select('id_pengaduan');
+      final dataGuru = await supabase
+          .from('petugas')
+          .select('id_petugas');
 
-    // Membuat daftar ID pengaduan yang sudah ditugaskan
-    final idSudahDitugaskan = dataPenugasan
-        .map((item) => item['id_pengaduan'].toString())
-        .toSet();
+      if (!mounted) return;
 
-    int menunggu = 0;
-    int proses = 0;
-    int selesai = 0;
+      setState(() {
+        jumlahSiswa = dataSiswa.length;
+        jumlahGuru = dataGuru.length;
+        sedangMemuatAkun = false;
+      });
+    } catch (e) {
+      debugPrint('Gagal mengambil jumlah siswa/guru: $e');
 
-    List<int> bulanan = List.filled(12, 0);
+      if (!mounted) return;
 
-    Map<String, int> kategori = {
-      'Fasilitas': 0,
-      'Kesiswaan': 0,
-      'Kurikulum': 0,
-      'Kebersihan': 0,
-    };
-
-    for (final pengaduan in data) {
-      // CEK APAKAH PENGADUAN SUDAH DITUGASKAN
-      final idPengaduan =
-          pengaduan['id_pengaduan'].toString();
-
-      final sudahDitugaskan =
-          idSudahDitugaskan.contains(idPengaduan);
-
-      // MENGHITUNG STATUS HANYA JIKA SUDAH DITUGASKAN
-      if (sudahDitugaskan) {
-        final status = (pengaduan['status_saat_ini'] ?? '')
-            .toString()
-            .trim()
-            .toLowerCase();
-
-        if (status == 'menunggu') {
-          menunggu++;
-        } else if (status == 'proses' || status == 'diproses') {
-          proses++;
-        } else if (status == 'selesai') {
-          selesai++;
-        }
-      }
-
-      // MENGHITUNG SEMUA PENGADUAN PER BULAN
-      final tanggal = pengaduan['tanggal_pengaduan'];
-
-      if (tanggal != null) {
-        final parsedTanggal =
-            DateTime.tryParse(tanggal.toString());
-
-        if (parsedTanggal != null &&
-            parsedTanggal.year == tahunStatistik) {
-          bulanan[parsedTanggal.month - 1]++;
-        }
-      }
-
-      // MENGHITUNG SEMUA PENGADUAN PER KATEGORI
-      final relasiKategori = pengaduan['kategori'];
-
-      String namaKategori = '';
-
-      if (relasiKategori is Map) {
-        namaKategori =
-            (relasiKategori['nama_kategori'] ?? '').toString();
-      } else if (relasiKategori is List &&
-          relasiKategori.isNotEmpty &&
-          relasiKategori.first is Map) {
-        namaKategori =
-            (relasiKategori.first['nama_kategori'] ?? '').toString();
-      }
-
-      final namaNormal = namaKategori.trim().toLowerCase();
-
-      for (final nama in daftarKategori) {
-        if (nama.toLowerCase() == namaNormal) {
-          kategori[nama] = (kategori[nama] ?? 0) + 1;
-          break;
-        }
-      }
+      setState(() {
+        sedangMemuatAkun = false;
+      });
     }
-
-    if (!mounted) return;
-
-    setState(() {
-      jumlahMenunggu = menunggu;
-      jumlahProses = proses;
-      jumlahSelesai = selesai;
-
-      jumlahBulanan = bulanan;
-      jumlahKategori = kategori;
-
-      sedangMemuat = false;
-    });
-  } catch (e) {
-    if (!mounted) return;
-
-    setState(() {
-      sedangMemuat = false;
-    });
-
-    tampilPesan(
-      context,
-      'Gagal mengambil data dashboard: $e',
-    );
   }
-}
 
+  // ==========================================
+  // MENGAMBIL DATA DASHBOARD DARI SUPABASE
+  // ==========================================
+  Future<void> ambilDataDashboard() async {
+    try {
+      // Mengambil semua data pengaduan.
+      final data = await supabase
+          .from('pengaduan')
+          .select(
+            'id_pengaduan, status_saat_ini, tanggal_pengaduan, '
+            'id_kategori, kategori(nama_kategori)',
+          );
+
+      // Mengambil ID pengaduan yang sudah ditugaskan.
+      final dataPenugasan = await supabase
+          .from('penugasan')
+          .select('id_pengaduan');
+
+      // Membuat daftar ID pengaduan yang sudah ditugaskan.
+      final idSudahDitugaskan = dataPenugasan
+          .map((item) => item['id_pengaduan'].toString())
+          .toSet();
+
+      int menunggu = 0;
+      int proses = 0;
+      int selesai = 0;
+
+      List<int> bulanan = List.filled(12, 0);
+
+      Map<String, int> kategori = {
+        'Fasilitas': 0,
+        'Kesiswaan': 0,
+        'Kurikulum': 0,
+        'Humas': 0,
+      };
+
+      for (final pengaduan in data) {
+        final idPengaduan =
+            pengaduan['id_pengaduan'].toString();
+
+        final sudahDitugaskan =
+            idSudahDitugaskan.contains(idPengaduan);
+
+        // ======================================
+        // STATUS: HANYA PENGADUAN YANG DITUGASKAN
+        // ======================================
+        if (sudahDitugaskan) {
+          final status = (pengaduan['status_saat_ini'] ?? '')
+              .toString()
+              .trim()
+              .toLowerCase();
+
+          if (status == 'menunggu') {
+            menunggu++;
+          } else if (status == 'proses' ||
+              status == 'diproses') {
+            proses++;
+          } else if (status == 'selesai') {
+            selesai++;
+          }
+
+          // ====================================
+          // STATISTIK BULANAN
+          // HANYA PENGADUAN YANG SUDAH DITUGASKAN
+          // ====================================
+          final tanggal = pengaduan['tanggal_pengaduan'];
+
+          if (tanggal != null) {
+            final parsedTanggal =
+                DateTime.tryParse(tanggal.toString());
+
+            if (parsedTanggal != null &&
+                parsedTanggal.year == tahunStatistik) {
+              bulanan[parsedTanggal.month - 1]++;
+            }
+          }
+        }
+
+        // ======================================
+        // KATEGORI PENGADUAN
+        // Tetap menghitung semua pengaduan
+        // sesuai kode dashboard asli kamu.
+        // ======================================
+        final relasiKategori = pengaduan['kategori'];
+
+        String namaKategori = '';
+
+        if (relasiKategori is Map) {
+          namaKategori =
+              (relasiKategori['nama_kategori'] ?? '').toString();
+        } else if (relasiKategori is List &&
+            relasiKategori.isNotEmpty &&
+            relasiKategori.first is Map) {
+          namaKategori =
+              (relasiKategori.first['nama_kategori'] ?? '')
+                  .toString();
+        }
+
+        final namaNormal = namaKategori.trim().toLowerCase();
+
+        for (final nama in daftarKategori) {
+          if (nama.toLowerCase() == namaNormal) {
+            kategori[nama] = (kategori[nama] ?? 0) + 1;
+            break;
+          }
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        jumlahMenunggu = menunggu;
+        jumlahProses = proses;
+        jumlahSelesai = selesai;
+
+        jumlahBulanan = bulanan;
+        jumlahKategori = kategori;
+
+        sedangMemuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuat = false;
+      });
+
+      tampilPesan(
+        context,
+        'Gagal mengambil data dashboard: $e',
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -236,7 +282,9 @@ Future<void> ambilDataDashboard() async {
                   Expanded(
                     child: kartuStatus(
                       'Menunggu',
-                      sedangMemuat ? '...' : jumlahMenunggu.toString(),
+                      sedangMemuat
+                          ? '...'
+                          : jumlahMenunggu.toString(),
                       Icons.access_time_filled,
                       const Color(0xFFB5D8E8),
                       const Color(0xFF356B9E),
@@ -250,7 +298,9 @@ Future<void> ambilDataDashboard() async {
                   Expanded(
                     child: kartuStatus(
                       'Proses',
-                      sedangMemuat ? '...' : jumlahProses.toString(),
+                      sedangMemuat
+                          ? '...'
+                          : jumlahProses.toString(),
                       Icons.access_time_filled,
                       const Color(0xFFFFD477),
                       const Color(0xFFB98200),
@@ -264,7 +314,9 @@ Future<void> ambilDataDashboard() async {
                   Expanded(
                     child: kartuStatus(
                       'Selesai',
-                      sedangMemuat ? '...' : jumlahSelesai.toString(),
+                      sedangMemuat
+                          ? '...'
+                          : jumlahSelesai.toString(),
                       Icons.check_circle,
                       const Color(0xFF83E98B),
                       const Color(0xFF00A52A),
@@ -360,6 +412,12 @@ Future<void> ambilDataDashboard() async {
                           iconKategori(kategori.key),
                           kategori.key,
                           kategori.value.toString(),
+                          () {
+                            bukaDaftarPengaduan(
+                              context,
+                              kategori: kategori.key,
+                            );
+                          },
                         );
                       }),
                   ],
@@ -401,13 +459,20 @@ Future<void> ambilDataDashboard() async {
                     child: menuData(
                       Icons.person,
                       'Data\nSiswa',
-                      () {
-                        Navigator.push(
+                      sedangMemuatAkun
+                          ? '...'
+                          : jumlahSiswa.toString(),
+                      () async {
+                        await Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) => const DaftarSiswa(),
+                            builder: (context) =>
+                                const DaftarSiswa(),
                           ),
                         );
+
+                        // Memperbarui jumlah setelah kembali.
+                        ambilJumlahAkun();
                       },
                     ),
                   ),
@@ -416,13 +481,20 @@ Future<void> ambilDataDashboard() async {
                     child: menuData(
                       Icons.person,
                       'Data\nGuru',
-                      () {
-                        Navigator.push(
+                      sedangMemuatAkun
+                          ? '...'
+                          : jumlahGuru.toString(),
+                      () async {
+                        await Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) => const DaftarGuru(),
+                            builder: (context) =>
+                                const DaftarGuru(),
                           ),
                         );
+
+                        // Memperbarui jumlah setelah kembali.
+                        ambilJumlahAkun();
                       },
                     ),
                   ),
@@ -440,7 +512,7 @@ Future<void> ambilDataDashboard() async {
         selectedIndex: 0,
         onTap: (index) {
           if (index == 0) {
-            // Tetap di Dashboard Admin
+            // Tetap di Dashboard Admin.
           } else if (index == 1) {
             bukaDaftarPengaduan(context);
           } else if (index == 2) {
@@ -463,7 +535,9 @@ Future<void> ambilDataDashboard() async {
     );
   }
 
+  // ==========================================
   // GRAFIK BULANAN
+  // ==========================================
   Widget grafikBulanan() {
     final nilaiTertinggi = jumlahBulanan.isEmpty
         ? 0
@@ -530,7 +604,8 @@ Future<void> ambilDataDashboard() async {
                                 height: tinggi,
                                 decoration: BoxDecoration(
                                   color: const Color(0xFF5791B5),
-                                  borderRadius: BorderRadius.circular(3),
+                                  borderRadius:
+                                      BorderRadius.circular(3),
                                 ),
                               ),
                             ],
@@ -562,7 +637,9 @@ Future<void> ambilDataDashboard() async {
     );
   }
 
+  // ==========================================
   // MENGURUTKAN KATEGORI DARI TERBANYAK
+  // ==========================================
   List<MapEntry<String, int>> kategoriTerurut() {
     final hasil = jumlahKategori.entries.toList();
 
@@ -571,7 +648,9 @@ Future<void> ambilDataDashboard() async {
     return hasil;
   }
 
+  // ==========================================
   // ICON SESUAI KATEGORI
+  // ==========================================
   IconData iconKategori(String nama) {
     switch (nama.toLowerCase()) {
       case 'fasilitas':
@@ -583,30 +662,36 @@ Future<void> ambilDataDashboard() async {
       case 'kurikulum':
         return Icons.menu_book;
 
-      case 'kebersihan':
-        return Icons.cleaning_services;
+      case 'humas':
+        return Icons.campaign;
 
       default:
         return Icons.category;
     }
   }
 
+  // ==========================================
   // NAVIGASI KE DAFTAR PENGADUAN
+  // ==========================================
   void bukaDaftarPengaduan(
     BuildContext context, {
     String status = 'Semua',
+    String? kategori,
   }) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => DaftarPengaduan(
           filterAwal: status,
+          filterKategori: kategori,
         ),
       ),
     );
   }
 
+  // ==========================================
   // KARTU STATUS
+  // ==========================================
   Widget kartuStatus(
     String judul,
     String jumlah,
@@ -630,11 +715,17 @@ Future<void> ambilDataDashboard() async {
             const SizedBox(height: 5),
             Text(
               judul,
-              style: TextStyle(color: warnaIcon, fontSize: 12),
+              style: TextStyle(
+                color: warnaIcon,
+                fontSize: 12,
+              ),
             ),
             Text(
               jumlah,
-              style: TextStyle(color: warnaIcon, fontSize: 12),
+              style: TextStyle(
+                color: warnaIcon,
+                fontSize: 12,
+              ),
             ),
           ],
         ),
@@ -642,56 +733,82 @@ Future<void> ambilDataDashboard() async {
     );
   }
 
+  // ==========================================
   // ITEM KATEGORI
-  Widget kategoriItem(IconData icon, String nama, String jumlah) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFCAD8DE)),
-        ),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundColor: const Color(0xFFB5D8E8),
-            child: Icon(
-              icon,
-              size: 15,
-              color: const Color(0xFF293B95),
+  // ==========================================
+  Widget kategoriItem(
+    IconData icon,
+    String nama,
+    String jumlah,
+    VoidCallback aksi,
+  ) {
+    return InkWell(
+      onTap: aksi,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        decoration: const BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: Color(0xFFCAD8DE),
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              nama,
+        ),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 12,
+              backgroundColor: const Color(0xFFB5D8E8),
+              child: Icon(
+                icon,
+                size: 15,
+                color: const Color(0xFF293B95),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                nama,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF293B95),
+                ),
+              ),
+            ),
+            Text(
+              jumlah,
               style: const TextStyle(
                 fontSize: 12,
+                fontWeight: FontWeight.bold,
                 color: Color(0xFF293B95),
               ),
             ),
-          ),
-          Text(
-            jumlah,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF293B95),
+            const SizedBox(width: 5),
+            const Icon(
+              Icons.chevron_right,
+              size: 16,
+              color: Color(0xFF65A9C3),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  // MENU DATA
-  Widget menuData(IconData icon, String judul, VoidCallback aksi) {
+  // ==========================================
+  // MENU DATA SISWA DAN GURU
+  // ==========================================
+  Widget menuData(
+    IconData icon,
+    String judul,
+    String jumlah,
+    VoidCallback aksi,
+  ) {
     return InkWell(
       onTap: aksi,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        height: 105,
+        height: 130,
         decoration: BoxDecoration(
           color: const Color(0xFFE0EDF2),
           borderRadius: BorderRadius.circular(10),
@@ -709,7 +826,7 @@ Future<void> ambilDataDashboard() async {
             Icon(
               icon,
               color: const Color(0xFF293B95),
-              size: 48,
+              size: 40,
             ),
             const SizedBox(height: 3),
             Text(
@@ -721,14 +838,28 @@ Future<void> ambilDataDashboard() async {
                 fontSize: 13,
               ),
             ),
+            const SizedBox(height: 4),
+            Text(
+              jumlah,
+              style: const TextStyle(
+                color: Color(0xFF293B95),
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
           ],
         ),
       ),
     );
   }
 
+  // ==========================================
   // PESAN
-  void tampilPesan(BuildContext context, String pesan) {
+  // ==========================================
+  void tampilPesan(
+    BuildContext context,
+    String pesan,
+  ) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(pesan)),
     );

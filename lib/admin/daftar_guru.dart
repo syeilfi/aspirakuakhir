@@ -1,9 +1,8 @@
-
-import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:image_picker/image_picker.dart';
+
 import 'tambah_guru.dart';
 
 class DaftarGuru extends StatefulWidget {
@@ -19,15 +18,27 @@ class _DaftarGuruState extends State<DaftarGuru> {
       TextEditingController();
 
   final supabase = Supabase.instance.client;
-  final ImagePicker picker = ImagePicker();
 
   List<Map<String, String>> dataGuru = [];
 
   bool sedangMemuat = true;
   bool sedangMengubahStatus = false;
-  bool sedangMengubahFoto = false;
 
   String? pesanError;
+
+  // SORT
+  static const Map<String, String> opsiUrutan = {
+    'nama_az': 'Nama A-Z',
+    'nama_za': 'Nama Z-A',
+    'kategori': 'Kategori A-Z',
+    'aktif': 'Aktif dulu',
+    'nonaktif': 'Nonaktif dulu',
+  };
+  String urutan = 'nama_az';
+
+  // PAGINATION
+  static const int perHalaman = 10;
+  int halamanAktif = 1;
 
   @override
   void initState() {
@@ -135,15 +146,70 @@ class _DaftarGuruState extends State<DaftarGuru> {
     }
   }
 
-  // PENCARIAN GURU
+  // =======================================================
+  // SEARCH + SORT
+  // =======================================================
+
+  // PENCARIAN: nama, NIP, kategori
   List<Map<String, String>> get guruTerfilter {
-    final kataKunci = pencarianController.text.toLowerCase();
+    final kataKunci =
+        pencarianController.text.trim().toLowerCase();
 
     return dataGuru.where((guru) {
       return (guru['nama'] ?? '').toLowerCase().contains(kataKunci) ||
           (guru['nip'] ?? '').toLowerCase().contains(kataKunci) ||
           (guru['kategori'] ?? '').toLowerCase().contains(kataKunci);
     }).toList();
+  }
+
+  int _bandingNama(
+    Map<String, String> a,
+    Map<String, String> b,
+  ) {
+    return (a['nama'] ?? '')
+        .toLowerCase()
+        .compareTo((b['nama'] ?? '').toLowerCase());
+  }
+
+  // HASIL PENCARIAN YANG SUDAH DIURUTKAN
+  List<Map<String, String>> get guruTerurut {
+    final list = guruTerfilter;
+
+    int urutStatus(Map<String, String> g, String duluan) {
+      return (g['status'] ?? 'aktif') == duluan ? 0 : 1;
+    }
+
+    switch (urutan) {
+      case 'nama_za':
+        list.sort((a, b) => _bandingNama(b, a));
+        break;
+      case 'kategori':
+        list.sort((a, b) {
+          final k = (a['kategori'] ?? '')
+              .toLowerCase()
+              .compareTo((b['kategori'] ?? '').toLowerCase());
+          return k != 0 ? k : _bandingNama(a, b);
+        });
+        break;
+      case 'aktif':
+        list.sort((a, b) {
+          final s = urutStatus(a, 'aktif')
+              .compareTo(urutStatus(b, 'aktif'));
+          return s != 0 ? s : _bandingNama(a, b);
+        });
+        break;
+      case 'nonaktif':
+        list.sort((a, b) {
+          final s = urutStatus(a, 'nonaktif')
+              .compareTo(urutStatus(b, 'nonaktif'));
+          return s != 0 ? s : _bandingNama(a, b);
+        });
+        break;
+      default:
+        list.sort(_bandingNama);
+    }
+
+    return list;
   }
 
   // TAMBAH GURU
@@ -155,8 +221,19 @@ class _DaftarGuruState extends State<DaftarGuru> {
       ),
     );
 
+    if (!mounted) return;
+
     if (hasil == true) {
       await ambilDataGuru();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Data guru berhasil ditambahkan!'),
+          backgroundColor: Colors.green,
+        ),
+      );
     }
   }
 
@@ -169,173 +246,19 @@ class _DaftarGuruState extends State<DaftarGuru> {
       ),
     );
 
+    if (!mounted) return;
+
     if (hasil == true) {
       await ambilDataGuru();
-    }
-  }
-
-  // POP UP PILIH KAMERA ATAU GALERI
-  Future<void> pilihSumberFoto(Map<String, String> guru) async {
-    if (sedangMengubahFoto) return;
-
-    final sumber = await showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(20),
-        ),
-      ),
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 45,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-
-                Text(
-                  'Ubah Foto Guru',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: biru,
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-
-                ListTile(
-                  leading: Icon(
-                    Icons.photo_library,
-                    color: biru,
-                  ),
-                  title: const Text('Pilih dari Galeri'),
-                  onTap: () {
-                    Navigator.pop(context, ImageSource.gallery);
-                  },
-                ),
-
-                ListTile(
-                  leading: Icon(
-                    Icons.camera_alt,
-                    color: biru,
-                  ),
-                  title: const Text('Buka Kamera'),
-                  onTap: () {
-                    Navigator.pop(context, ImageSource.camera);
-                  },
-                ),
-
-                const SizedBox(height: 8),
-
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Batal'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    if (sumber == null) return;
-
-    await unggahFotoGuru(guru, sumber);
-  }
-
-  // PILIH FOTO DAN UNGGAH KE SUPABASE
-  Future<void> unggahFotoGuru(
-    Map<String, String> guru,
-    ImageSource sumber,
-  ) async {
-    try {
-      final XFile? foto = await picker.pickImage(
-        source: sumber,
-        imageQuality: 80,
-      );
-
-      if (foto == null) return;
-
-      if (!mounted) return;
-
-      setState(() {
-        sedangMengubahFoto = true;
-      });
-
-      final idPetugas = guru['id_petugas'];
-
-      if (idPetugas == null || idPetugas.isEmpty) {
-        throw Exception('ID guru tidak ditemukan.');
-      }
-
-      final ekstensi = foto.name.contains('.')
-          ? foto.name.split('.').last.toLowerCase()
-          : 'jpg';
-
-      final namaFile =
-          '${DateTime.now().millisecondsSinceEpoch}.$ekstensi';
-
-      final pathFoto =
-          'petugas/$idPetugas/$namaFile';
-
-      // UNGGAH FOTO KE STORAGE
-      await supabase.storage
-          .from('foto-profil')
-          .upload(
-            pathFoto,
-            File(foto.path),
-            fileOptions: const FileOptions(
-              upsert: true,
-            ),
-          );
-
-      // SIMPAN PATH FOTO KE TABEL PETUGAS
-      await supabase
-          .from('petugas')
-          .update({
-            'foto_profil': pathFoto,
-          })
-          .eq('id_petugas', int.parse(idPetugas));
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Foto guru berhasil diperbarui!'),
+          content: Text('Data guru berhasil diperbarui!'),
           backgroundColor: Colors.green,
         ),
       );
-
-      await ambilDataGuru();
-    } catch (e) {
-      debugPrint('ERROR UPLOAD FOTO GURU: $e');
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal mengubah foto guru: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          sedangMengubahFoto = false;
-        });
-      }
     }
   }
 
@@ -386,7 +309,7 @@ class _DaftarGuruState extends State<DaftarGuru> {
       },
     );
 
-    if (konfirmasi != true) return;
+    if (konfirmasi != true || !mounted) return;
 
     setState(() {
       sedangMengubahStatus = true;
@@ -450,7 +373,6 @@ class _DaftarGuruState extends State<DaftarGuru> {
     }
   }
 
-  
   // FOTO GURU
   Widget fotoGuru(Map<String, String> guru) {
     final urlFoto = guru['url_foto'] ?? '';
@@ -485,7 +407,6 @@ class _DaftarGuruState extends State<DaftarGuru> {
       ),
     );
   }
-
 
   // KARTU GURU
   Widget kartuGuru(Map<String, String> guru) {
@@ -567,7 +488,9 @@ class _DaftarGuruState extends State<DaftarGuru> {
             mainAxisSize: MainAxisSize.min,
             children: [
               InkWell(
-                onTap: () => bukaEditGuru(guru),
+                onTap: sedangMengubahStatus
+                    ? null
+                    : () => bukaEditGuru(guru),
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   padding: const EdgeInsets.all(9),
@@ -598,13 +521,22 @@ class _DaftarGuruState extends State<DaftarGuru> {
                         : const Color(0xFFDDF3E2),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Icon(
-                    aktif
-                        ? Icons.person_off
-                        : Icons.person_add_alt_1,
-                    color: aktif ? Colors.red : Colors.green,
-                    size: 20,
-                  ),
+                  child: sedangMengubahStatus
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.blue,
+                          ),
+                        )
+                      : Icon(
+                          aktif
+                              ? Icons.person_off
+                              : Icons.person_add_alt_1,
+                          color: aktif ? Colors.red : Colors.green,
+                          size: 20,
+                        ),
                 ),
               ),
             ],
@@ -614,8 +546,148 @@ class _DaftarGuruState extends State<DaftarGuru> {
     );
   }
 
+  // =======================================================
+  // BARIS URUTAN (SORT)
+  // =======================================================
+
+  Widget barisUrutan(int total) {
+    return Row(
+      children: [
+        Text(
+          '$total guru',
+          style: const TextStyle(
+            fontSize: 11,
+            color: Color(0xFF505050),
+          ),
+        ),
+        const Spacer(),
+        PopupMenuButton<String>(
+          tooltip: 'Urutkan',
+          onSelected: (value) {
+            setState(() {
+              urutan = value;
+              halamanAktif = 1;
+            });
+          },
+          itemBuilder: (context) {
+            return opsiUrutan.entries.map((e) {
+              return PopupMenuItem<String>(
+                value: e.key,
+                child: Text(e.value),
+              );
+            }).toList();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0x33C8DFDB),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.sort, size: 16, color: biru),
+                const SizedBox(width: 5),
+                Text(
+                  opsiUrutan[urutan] ?? 'Urutkan',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: biru,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // =======================================================
+  // PAGINATION
+  // =======================================================
+
+  Widget barisPagination(int totalHalaman, int total) {
+    if (total == 0 || totalHalaman <= 1) {
+      return const SizedBox.shrink();
+    }
+
+    // tampilkan maksimal 5 nomor halaman
+    final pertama = (halamanAktif - 2)
+        .clamp(1, math.max(1, totalHalaman - 4))
+        .toInt();
+    final terakhir = math.min(totalHalaman, pertama + 4);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            onPressed: halamanAktif > 1
+                ? () => setState(() => halamanAktif--)
+                : null,
+            icon: const Icon(Icons.chevron_left),
+            color: biru,
+          ),
+          for (int p = pertama; p <= terakhir; p++)
+            GestureDetector(
+              onTap: () => setState(() => halamanAktif = p),
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 28),
+                height: 28,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: p == halamanAktif
+                      ? biru
+                      : const Color(0x33C8DFDB),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$p',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: p == halamanAktif ? Colors.white : biru,
+                  ),
+                ),
+              ),
+            ),
+          IconButton(
+            onPressed: halamanAktif < totalHalaman
+                ? () => setState(() => halamanAktif++)
+                : null,
+            icon: const Icon(Icons.chevron_right),
+            color: biru,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hasilFilter = guruTerurut;
+    final total = hasilFilter.length;
+    final totalHalaman =
+        math.max(1, (total / perHalaman).ceil());
+
+    if (halamanAktif > totalHalaman) {
+      halamanAktif = totalHalaman;
+    }
+
+    final mulai = (halamanAktif - 1) * perHalaman;
+    final selesai = math.min(total, mulai + perHalaman);
+    final dataHalaman = total == 0
+        ? <Map<String, String>>[]
+        : hasilFilter.sublist(mulai, selesai);
+
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7F8),
       appBar: AppBar(
@@ -638,6 +710,7 @@ class _DaftarGuruState extends State<DaftarGuru> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
+            // SEARCH + TAMBAH
             Row(
               children: [
                 Expanded(
@@ -650,10 +723,12 @@ class _DaftarGuruState extends State<DaftarGuru> {
                     child: TextField(
                       controller: pencarianController,
                       onChanged: (value) {
-                        setState(() {});
+                        setState(() {
+                          halamanAktif = 1;
+                        });
                       },
                       decoration: const InputDecoration(
-                        hintText: 'Cari guru...',
+                        hintText: 'Cari nama, NIP, atau kategori...',
                         hintStyle: TextStyle(
                           fontSize: 12,
                           color: Colors.grey,
@@ -701,7 +776,12 @@ class _DaftarGuruState extends State<DaftarGuru> {
               ],
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
+
+            // SORT
+            barisUrutan(total),
+
+            const SizedBox(height: 12),
 
             Expanded(
               child: sedangMemuat
@@ -728,22 +808,28 @@ class _DaftarGuruState extends State<DaftarGuru> {
                             ],
                           ),
                         )
-                      : guruTerfilter.isEmpty
+                      : dataHalaman.isEmpty
                           ? const Center(
                               child: Text('Guru tidak ditemukan'),
                             )
                           : RefreshIndicator(
                               onRefresh: ambilDataGuru,
                               child: ListView.builder(
-                                itemCount: guruTerfilter.length,
+                                physics:
+                                    const AlwaysScrollableScrollPhysics(),
+                                itemCount: dataHalaman.length,
                                 itemBuilder: (context, index) {
                                   return kartuGuru(
-                                    guruTerfilter[index],
+                                    dataHalaman[index],
                                   );
                                 },
                               ),
                             ),
             ),
+
+            // PAGINATION
+            if (!sedangMemuat && pesanError == null)
+              barisPagination(totalHalaman, total),
           ],
         ),
       ),

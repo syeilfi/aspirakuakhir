@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -177,6 +176,28 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
         loadingFotoPetugas = false;
         gagalMemuatFotoPetugas = true;
       });
+    }
+  }
+
+  // =======================================================
+  // NAMA PETUGAS SESUAI KATEGORI PENGADUAN
+  // =======================================================
+
+  String get namaPetugas {
+    final String kategori = widget.data.kategori.trim().toLowerCase();
+
+    switch (kategori) {
+      case 'fasilitas':
+        return 'Petugas Sapras';
+      case 'kurikulum':
+        return 'Petugas Kurikulum';
+      case 'kesiswaan':
+        return 'Petugas Kesiswaan';
+      case 'kebersihan':
+        return 'Petugas Kebersihan';
+      default:
+        // kategori lain otomatis memakai nama kategorinya
+        return 'Petugas ${widget.data.kategori}';
     }
   }
 
@@ -417,7 +438,7 @@ class _DetailPengaduanState extends State<DetailPengaduan> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'Petugas Sapras',
+                                  namaPetugas,
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,

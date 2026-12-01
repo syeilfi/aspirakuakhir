@@ -9,10 +9,12 @@ import 'detail_laporan_admin.dart';
 
 class DaftarPengaduan extends StatefulWidget {
   final String filterAwal;
+  final String? filterKategori;
 
   const DaftarPengaduan({
     super.key,
     this.filterAwal = 'Semua',
+    this.filterKategori,
   });
 
   @override
@@ -67,7 +69,7 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
     });
 
     try {
-      // 1. Ambil ID pengaduan yang sudah ditugaskan
+      // 1. AMBIL ID PENGADUAN YANG SUDAH DITUGASKAN
       final responsePenugasan = await supabase
           .from('penugasan')
           .select('id_pengaduan');
@@ -77,37 +79,38 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
               .map((item) => item['id_pengaduan'].toString())
               .toSet();
 
-      // 2. Ambil data pengaduan
-      // Termasuk foto_bukti dan bukti_path
+      // 2. AMBIL DATA PENGADUAN DARI SUPABASE
       final response = await supabase
-          .from('pengaduan')
-          .select('''
-            id_pengaduan,
-            id_siswa,
-            id_kategori,
-            judul,
-            tanggal_pengaduan,
-            status_saat_ini,
-            lokasi,
-            deskripsi,
-            foto_bukti,
-            bukti_path,
-            kategori (
-              nama_kategori
-            ),
-            siswa (
-              nama_siswa
-            )
-          ''')
-          .order(
-            'tanggal_pengaduan',
-            ascending: false,
-          );
+    .from('pengaduan')
+    .select('''
+      id_pengaduan,
+      id_siswa,
+      id_kategori,
+      judul,
+      tanggal_pengaduan,
+      status_saat_ini,
+      lokasi,
+      deskripsi,
+      foto_bukti,
+      bukti_path,
+      is_anonim,
+      identitas_admin_terbuka,
+      kategori (
+        nama_kategori
+      ),
+      siswa (
+        nama_siswa
+      )
+    ''')
+    .order(
+      'tanggal_pengaduan',
+      ascending: false,
+    );
 
       final List<Map<String, dynamic>> hasil = [];
 
       for (final item in response) {
-        // 3. Periksa apakah sudah ditugaskan
+        // 3. CEK APAKAH PENGADUAN SUDAH DITUGASKAN
         final idPengaduan =
             item['id_pengaduan'].toString();
 
@@ -115,17 +118,27 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
           continue;
         }
 
+        // 4. AMBIL DATA RELASI KATEGORI DAN SISWA
         final kategoriMap = ambilRelasi(item['kategori']);
         final siswaMap = ambilRelasi(item['siswa']);
 
         final String namaKategori =
-            kategoriMap?['nama_kategori']?.toString() ??
+            kategoriMap?['nama_kategori']?.toString().trim() ??
                 'Lainnya';
 
         final String namaSiswa =
             siswaMap?['nama_siswa']?.toString() ?? '-';
 
-        // 4. Konversi status dari database
+        // 5. FILTER KATEGORI LANGSUNG DARI DASHBOARD
+        // Jika Dashboard memilih Humas, maka hanya Humas
+        // yang boleh masuk ke daftar.
+        if (widget.filterKategori != null &&
+            namaKategori.toLowerCase() !=
+                widget.filterKategori!.trim().toLowerCase()) {
+          continue;
+        }
+
+        // 6. KONVERSI STATUS DARI DATABASE
         final String statusDatabase =
             (item['status_saat_ini'] ?? '')
                 .toString()
@@ -146,15 +159,16 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
               item['status_saat_ini']?.toString() ?? '-';
         }
 
-        // 5. Ambil informasi pengaduan
+        // 7. AMBIL JUDUL PENGADUAN
         final String judul =
             (item['judul'] ?? 'Pengaduan tanpa judul')
                 .toString();
 
+        // 8. FORMAT TANGGAL
         final String tanggal =
             formatTanggal(item['tanggal_pengaduan']);
 
-        // 6. Ambil path foto
+        // 9. AMBIL PATH FOTO
         final String fotoSiswa =
             item['foto_bukti']?.toString().trim() ?? '';
 
@@ -164,27 +178,34 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
         debugPrint('===== DATA PENGADUAN ADMIN =====');
         debugPrint('ID PENGADUAN: $idPengaduan');
         debugPrint('NAMA SISWA: $namaSiswa');
+        debugPrint('KATEGORI: $namaKategori');
         debugPrint('FOTO SISWA: $fotoSiswa');
         debugPrint('FOTO PETUGAS: $fotoBuktiPetugas');
         debugPrint('STATUS: $statusTampilan');
 
-        // 7. Masukkan data ke daftar
+        // 10. MASUKKAN DATA KE DAFTAR
         hasil.add({
-          ...Map<String, dynamic>.from(item),
+  ...Map<String, dynamic>.from(item),
 
-          'judul': judul,
-          'kategori': namaKategori,
-          'tanggal': tanggal,
-          'status': statusTampilan,
-          'nama_siswa': namaSiswa,
-          'icon': iconKategori(namaKategori),
+  'judul': judul,
+  'kategori': namaKategori,
+  'tanggal': tanggal,
+  'status': statusTampilan,
 
-          // Foto asli dari Siswa
-          'foto': fotoSiswa,
+  // DATA IDENTITAS SISWA
+  'nama_siswa': namaSiswa,
+  'is_anonim': item['is_anonim'] == true,
+  'identitas_admin_terbuka':
+      item['identitas_admin_terbuka'] == true,
 
-          // Foto bukti penanganan dari Petugas
-          'fotoBuktiPetugas': fotoBuktiPetugas,
-        });
+  'icon': iconKategori(namaKategori),
+
+  // FOTO ASLI DARI SISWA
+  'foto': fotoSiswa,
+
+  // FOTO BUKTI PENANGANAN DARI PETUGAS
+  'fotoBuktiPetugas': fotoBuktiPetugas,
+});
       }
 
       if (!mounted) return;
@@ -196,7 +217,7 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
       });
 
       debugPrint(
-        'Jumlah pengaduan yang sudah ditugaskan: ${hasil.length}',
+        'Jumlah pengaduan yang sudah ditugaskan dan sesuai filter: ${hasil.length}',
       );
     } catch (e) {
       debugPrint('Gagal mengambil pengaduan: $e');
@@ -252,8 +273,8 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
       return Icons.chair;
     } else if (nama.contains('kurikulum')) {
       return Icons.calendar_month;
-    } else if (nama.contains('kebersihan')) {
-      return Icons.cleaning_services;
+    } else if (nama.contains('humas')) {
+      return Icons.campaign;
     } else if (nama.contains('kesiswaan')) {
       return Icons.person;
     } else if (nama.contains('keamanan')) {
@@ -266,10 +287,18 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
   // DATA YANG SUDAH DIFILTER
   List<Map<String, dynamic>> get dataTerfilter {
     return semuaData.where((data) {
+      // FILTER STATUS
       final cocokStatus =
           filterAktif == 'Semua' ||
           data['status'] == filterAktif;
 
+      // FILTER KATEGORI
+      final cocokKategori =
+          widget.filterKategori == null ||
+          data['kategori'].toString().trim().toLowerCase() ==
+              widget.filterKategori!.trim().toLowerCase();
+
+      // FILTER PENCARIAN
       final kataCari = pencarian.toLowerCase();
 
       final cocokCari =
@@ -286,7 +315,7 @@ class _DaftarPengaduanState extends State<DaftarPengaduan> {
               .toLowerCase()
               .contains(kataCari);
 
-      return cocokStatus && cocokCari;
+      return cocokStatus && cocokKategori && cocokCari;
     }).toList();
   }
 

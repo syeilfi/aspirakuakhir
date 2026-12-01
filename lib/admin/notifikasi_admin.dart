@@ -24,13 +24,14 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
 
   List<Map<String, dynamic>> daftarNotifikasi = [];
 
+  final Set<String> sedangMengubahIdentitas = {};
+
   @override
   void initState() {
     super.initState();
     ambilNotifikasi();
   }
 
-  // MENGAMBIL DATA RELASI
   Map<String, dynamic>? ambilRelasi(dynamic relasi) {
     if (relasi is Map) {
       return Map<String, dynamic>.from(relasi);
@@ -45,7 +46,13 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     return null;
   }
 
-  // FORMAT TANGGAL
+  bool nilaiBoolean(dynamic nilai) {
+    if (nilai is bool) return nilai;
+
+    return nilai.toString().toLowerCase() == 'true' ||
+        nilai.toString() == '1';
+  }
+
   String formatTanggal(dynamic nilai) {
     if (nilai == null) return '-';
 
@@ -71,7 +78,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     return '${tanggal.day} ${bulan[tanggal.month - 1]} ${tanggal.year}';
   }
 
-  // FORMAT WAKTU
   String formatWaktu(dynamic nilai) {
     if (nilai == null) return '-';
 
@@ -79,15 +85,14 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
 
     if (tanggal == null) return '-';
 
-    final waktu = tanggal.toLocal();
+    final waktuLokal = tanggal.toLocal();
 
-    final jam = waktu.hour.toString().padLeft(2, '0');
-    final menit = waktu.minute.toString().padLeft(2, '0');
+    final jam = waktuLokal.hour.toString().padLeft(2, '0');
+    final menit = waktuLokal.minute.toString().padLeft(2, '0');
 
     return '$jam.$menit WIB';
   }
 
-  // ICON BERDASARKAN KATEGORI
   IconData iconKategori(String kategori) {
     final nama = kategori.toLowerCase();
 
@@ -95,18 +100,15 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
       return Icons.chair;
     } else if (nama.contains('kurikulum')) {
       return Icons.calendar_month;
-    } else if (nama.contains('kebersihan')) {
-      return Icons.cleaning_services;
     } else if (nama.contains('kesiswaan')) {
       return Icons.person;
-    } else if (nama.contains('keamanan')) {
-      return Icons.security;
+    } else if (nama.contains('humas')) {
+      return Icons.campaign;
     }
 
     return Icons.assignment;
   }
 
-  // MEMBUAT URL FOTO SUPABASE STORAGE
   Future<String?> buatUrlFoto(dynamic nilaiFoto) async {
     if (nilaiFoto == null) return null;
 
@@ -136,7 +138,10 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     }
   }
 
+  // =======================================================
   // MENGAMBIL NOTIFIKASI PENGADUAN BARU
+  // =======================================================
+
   Future<void> ambilNotifikasi() async {
     if (!mounted) return;
 
@@ -146,7 +151,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     });
 
     try {
-      // 1. AMBIL DATA PENGADUAN
       final responsePengaduan = await supabase
           .from('pengaduan')
           .select('''
@@ -155,10 +159,13 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
             id_kategori,
             judul,
             tanggal_pengaduan,
+            created_at,
             status_saat_ini,
             lokasi,
             deskripsi,
             foto_bukti,
+            is_anonim,
+            identitas_admin_terbuka,
             kategori (
               nama_kategori
             ),
@@ -171,7 +178,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
             ascending: false,
           );
 
-      // 2. AMBIL PENGADUAN YANG SUDAH DITUGASKAN
       final responsePenugasan = await supabase
           .from('penugasan')
           .select('id_pengaduan');
@@ -181,18 +187,15 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
               .map((item) => item['id_pengaduan'].toString())
               .toSet();
 
-      // 3. SIAPKAN NOTIFIKASI BARU
       final List<Map<String, dynamic>> hasil = [];
 
       for (final item in responsePengaduan) {
         final id = item['id_pengaduan'].toString();
 
-        // Lewati pengaduan yang sudah ditugaskan.
         if (idSudahDitugaskan.contains(id)) {
           continue;
         }
 
-        // Hanya pengaduan Menunggu yang belum ditugaskan.
         final status = (item['status_saat_ini'] ?? '')
             .toString()
             .trim()
@@ -211,34 +214,51 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
         final namaSiswa =
             siswaMap?['nama_siswa']?.toString() ?? '-';
 
+        final isAnonim = nilaiBoolean(item['is_anonim']);
+
+        final identitasAdminTerbuka =
+            nilaiBoolean(item['identitas_admin_terbuka']);
+
+        // Jika anonim dan belum dibuka, nama selalu Anonim.
+        final namaSiswaTampil = isAnonim
+            ? (identitasAdminTerbuka ? namaSiswa : 'Anonim')
+            : namaSiswa;
+
         final fotoUrl = await buatUrlFoto(item['foto_bukti']);
 
-       hasil.add({
-  'id_pengaduan': item['id_pengaduan'],
-  'id_siswa': item['id_siswa'],
-  'id_kategori': item['id_kategori'],
-  'judul': item['judul']?.toString() ??
-      'Pengaduan tanpa judul',
-  'deskripsi': item['deskripsi']?.toString() ?? '-',
-  'lokasi': item['lokasi']?.toString() ?? '-',
-  'kategori': namaKategori,
-  'nama_siswa': namaSiswa,
-  'icon': iconKategori(namaKategori),
+        hasil.add({
+          'id_pengaduan': item['id_pengaduan'],
+          'id_siswa': item['id_siswa'],
+          'id_kategori': item['id_kategori'],
+          'judul': item['judul']?.toString() ??
+              'Pengaduan tanpa judul',
+          'deskripsi': item['deskripsi']?.toString() ?? '-',
+          'lokasi': item['lokasi']?.toString() ?? '-',
+          'kategori': namaKategori,
 
-  // DATA FOTO
-  'foto_bukti': item['foto_bukti'],
-  'foto': item['foto_bukti'],
-  'foto_url': fotoUrl,
+          // DATA IDENTITAS
+          'is_anonim': isAnonim,
+          'identitas_admin_terbuka': identitasAdminTerbuka,
+          'nama_siswa': namaSiswaTampil,
 
-  'jenis': 'Baru',
-  'baru': true,
-  'sudah_ditugaskan': false,
-  'status': 'Menunggu',
-  'tanggal': formatTanggal(item['tanggal_pengaduan']),
-  'waktu': formatWaktu(item['tanggal_pengaduan']),
-  'pesan_status':
-      'Ada pengaduan baru yang menunggu untuk ditugaskan.',
-});
+          'icon': iconKategori(namaKategori),
+
+          // DATA FOTO
+          'foto_bukti': item['foto_bukti'],
+          'foto': item['foto_bukti'],
+          'foto_url': fotoUrl,
+
+          'jenis': 'Baru',
+          'baru': true,
+          'sudah_ditugaskan': false,
+          'status': 'Menunggu',
+
+          'tanggal': formatTanggal(item['tanggal_pengaduan']),
+          'waktu': formatWaktu(item['created_at']),
+
+          'pesan_status':
+              'Ada pengaduan baru yang menunggu untuk ditugaskan.',
+        });
       }
 
       if (!mounted) return;
@@ -261,6 +281,133 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     }
   }
 
+  // =======================================================
+  // ADMIN MELIHAT / MENYEMBUNYIKAN IDENTITAS
+  // =======================================================
+
+  Future<void> ubahIdentitasAdmin(
+    Map<String, dynamic> data,
+  ) async {
+    final idPengaduan = data['id_pengaduan'];
+    final id = idPengaduan.toString();
+
+    if (sedangMengubahIdentitas.contains(id)) return;
+
+    setState(() {
+      sedangMengubahIdentitas.add(id);
+    });
+
+    try {
+      // Ambil kondisi terbaru dari Supabase.
+      final hasil = await supabase
+          .from('pengaduan')
+          .select(
+            'id_siswa, is_anonim, identitas_admin_terbuka',
+          )
+          .eq('id_pengaduan', idPengaduan)
+          .maybeSingle();
+
+      if (hasil == null) {
+        throw Exception('Data pengaduan tidak ditemukan.');
+      }
+
+      final isAnonim = nilaiBoolean(hasil['is_anonim']);
+
+      if (!isAnonim) {
+        throw Exception(
+          'Pengaduan ini tidak menggunakan identitas anonim.',
+        );
+      }
+
+      final identitasLama =
+          nilaiBoolean(hasil['identitas_admin_terbuka']);
+
+      final identitasBaru = !identitasLama;
+
+      String namaTampilan = 'Anonim';
+
+      // Ambil nama siswa hanya saat Admin membuka identitas.
+      if (identitasBaru) {
+        final idSiswa = hasil['id_siswa'];
+
+        if (idSiswa == null) {
+          throw Exception('ID siswa tidak ditemukan.');
+        }
+
+        final siswa = await supabase
+            .from('siswa')
+            .select('nama_siswa')
+            .eq('id_siswa', idSiswa)
+            .maybeSingle();
+
+        if (siswa == null) {
+          throw Exception('Nama siswa tidak ditemukan.');
+        }
+
+        namaTampilan =
+            siswa['nama_siswa']?.toString() ?? '';
+
+        if (namaTampilan.trim().isEmpty) {
+          throw Exception('Nama siswa kosong.');
+        }
+      }
+
+      // Update hanya identitas Admin.
+      final update = await supabase
+          .from('pengaduan')
+          .update({
+            'identitas_admin_terbuka': identitasBaru,
+          })
+          .eq('id_pengaduan', idPengaduan)
+          .select('id_pengaduan');
+
+      if (update.isEmpty) {
+        throw Exception(
+          'Perubahan tidak tersimpan. Periksa izin akses database.',
+        );
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        data['is_anonim'] = true;
+        data['identitas_admin_terbuka'] = identitasBaru;
+        data['nama_siswa'] = namaTampilan;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            identitasBaru
+                ? 'Identitas pengadu berhasil ditampilkan.'
+                : 'Identitas pengadu berhasil disembunyikan.',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Gagal mengubah identitas Admin: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengubah identitas: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          sedangMengubahIdentitas.remove(id);
+        });
+      }
+    }
+  }
+
+  // =======================================================
+  // BUILD UTAMA
+  // =======================================================
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -271,7 +418,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // JUDUL
               Row(
                 children: [
                   Expanded(
@@ -298,7 +444,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
 
               const SizedBox(height: 20),
 
-              // DAFTAR NOTIFIKASI
               Expanded(
                 child: sedangMemuat
                     ? Center(
@@ -369,7 +514,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
         ),
       ),
 
-      // BOTTOM NAVIGATION
       bottomNavigationBar: BottomNavAdmin(
         selectedIndex: 2,
         onTap: (index) {
@@ -400,8 +544,21 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
     );
   }
 
+  // =======================================================
   // KARTU NOTIFIKASI
+  // =======================================================
+
   Widget kartuNotifikasi(Map<String, dynamic> data) {
+    final bool isAnonim = nilaiBoolean(data['is_anonim']);
+
+    final bool identitasTerbuka =
+        nilaiBoolean(data['identitas_admin_terbuka']);
+
+    final String id = data['id_pengaduan'].toString();
+
+    final bool sedangMengubah =
+        sedangMengubahIdentitas.contains(id);
+
     return InkWell(
       onTap: () {
         Navigator.push(
@@ -433,7 +590,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
         ),
         child: Row(
           children: [
-            // IKON
             Container(
               width: 29,
               height: 29,
@@ -453,7 +609,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
 
             const SizedBox(width: 9),
 
-            // INFORMASI NOTIFIKASI
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -478,6 +633,87 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+
+                  const SizedBox(height: 4),
+
+                  Row(
+                    children: [
+                      Icon(
+                        isAnonim
+                            ? Icons.person_off_outlined
+                            : Icons.person_outline,
+                        size: 12,
+                        color: const Color(0xFF666666),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          data['nama_siswa']?.toString() ?? '-',
+                          style: const TextStyle(
+                            color: Color(0xFF555555),
+                            fontSize: 9,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  if (isAnonim) ...[
+                    const SizedBox(height: 3),
+
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: sedangMengubah
+                          ? null
+                          : () {
+                              ubahIdentitasAdmin(data);
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 3,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (sedangMengubah)
+                              const SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.5,
+                                ),
+                              )
+                            else
+                              Icon(
+                                identitasTerbuka
+                                    ? Icons.visibility_off
+                                    : Icons.visibility,
+                                size: 12,
+                                color: biru,
+                              ),
+
+                            const SizedBox(width: 4),
+
+                            Text(
+                              sedangMengubah
+                                  ? 'Menyimpan...'
+                                  : identitasTerbuka
+                                      ? 'Sembunyikan identitas'
+                                      : 'Lihat identitas',
+                              style: TextStyle(
+                                color: biru,
+                                fontSize: 8,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
 
                   const SizedBox(height: 3),
 
@@ -506,7 +742,6 @@ class _NotifikasiAdminState extends State<NotifikasiAdmin> {
 
             const SizedBox(width: 5),
 
-            // LINGKARAN KUNING PENANDA NOTIFIKASI BARU
             const CircleAvatar(
               radius: 3.5,
               backgroundColor: Color(0xFFE5B93E),

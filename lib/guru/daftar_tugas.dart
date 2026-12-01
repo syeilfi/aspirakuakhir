@@ -9,7 +9,7 @@ import 'notifikasi_guru.dart';
 import 'profil_guru.dart';
 
 /// Halaman Daftar Tugas Pengaduan (Petugas)
-/// filterAwal: 0 = Ditugaskan, 1 = Proses, 2 = Selesai
+/// filterAwal: 0 = Menunggu, 1 = Proses, 2 = Selesai
 class DaftarTugas extends StatefulWidget {
   final int filterAwal;
 
@@ -42,13 +42,13 @@ class _PetugasDaftarTugasPageState extends State<DaftarTugas> {
 
   static const _filters = ['Menunggu', 'Proses', 'Selesai'];
 
-static const _filterStatus = [
-  StatusPengaduan.menunggu,
-  StatusPengaduan.proses,
-  StatusPengaduan.selesai,
-];
+  static const _filterStatus = [
+    StatusPengaduan.menunggu,
+    StatusPengaduan.proses,
+    StatusPengaduan.selesai,
+  ];
 
-static const _filterWidths = [82.0, 90.0, 88.0];
+  static const _filterWidths = [82.0, 90.0, 88.0];
 
   static const int _perPage = 6;
   int _page = 1;
@@ -114,7 +114,7 @@ static const _filterWidths = [82.0, 90.0, 88.0];
 
       final idPetugas = petugas['id_petugas'];
 
-      // 3. Ambil hanya penugasan milik petugas yang login.
+      // 3. Ambil penugasan milik petugas yang login.
       final hasil = await supabase
           .from('penugasan')
           .select('''
@@ -126,6 +126,8 @@ static const _filterWidths = [82.0, 90.0, 88.0];
             pengaduan (
               id_pengaduan,
               id_siswa,
+              is_anonim,
+              identitas_guru_terbuka,
               judul,
               tanggal_pengaduan,
               status_saat_ini,
@@ -170,28 +172,48 @@ static const _filterWidths = [82.0, 90.0, 88.0];
               (kategoriData.first['nama_kategori'] ?? 'Umum').toString();
         }
 
-        // 4. Mengambil nama siswa berdasarkan id_siswa.
+        // =================================================
+        // 4. CEK IDENTITAS ANONIM GURU
+        // =================================================
+
+        final bool isAnonim = laporan['is_anonim'] == true;
+
+        final bool identitasGuruTerbuka =
+            laporan['identitas_guru_terbuka'] == true;
+
         String pengirim = 'Siswa';
+
         final idSiswa = laporan['id_siswa'];
 
-        if (idSiswa != null) {
-          try {
-            final dataSiswa = await supabase
-                .from('siswa')
-                .select('nama_siswa')
-                .eq('id_siswa', idSiswa)
-                .maybeSingle();
+        // Nama siswa diambil jika:
+        // 1. Pengaduan bukan anonim.
+        // 2. Pengaduan anonim tetapi identitas sudah dibuka Guru.
+        if (!isAnonim || identitasGuruTerbuka) {
+          if (idSiswa != null) {
+            try {
+              final dataSiswa = await supabase
+                  .from('siswa')
+                  .select('nama_siswa')
+                  .eq('id_siswa', idSiswa)
+                  .maybeSingle();
 
-            if (dataSiswa != null) {
-              pengirim =
-                  (dataSiswa['nama_siswa'] ?? 'Siswa').toString();
+              if (dataSiswa != null) {
+                pengirim =
+                    (dataSiswa['nama_siswa'] ?? 'Siswa').toString();
+              }
+            } catch (e) {
+              debugPrint('GAGAL MENGAMBIL NAMA SISWA: $e');
             }
-
-            debugPrint('DATA SISWA: $dataSiswa');
-          } catch (e) {
-            debugPrint('GAGAL MENGAMBIL NAMA SISWA: $e');
           }
+        } else {
+          pengirim = 'Anonim';
         }
+
+        debugPrint('STATUS ANONIM: $isAnonim');
+        debugPrint(
+          'IDENTITAS GURU TERBUKA: $identitasGuruTerbuka',
+        );
+        debugPrint('PENGIRIM: $pengirim');
 
         // Menentukan ikon berdasarkan judul laporan.
         final judulLower = judul.toLowerCase();
@@ -206,30 +228,26 @@ static const _filterWidths = [82.0, 90.0, 88.0];
           jenis = JenisBarang.kipas;
         }
 
-        // Menentukan status berdasarkan status laporan.
-        final statusLaporan =
-    (laporan['status_saat_ini'] ?? '').toString().toLowerCase();
+        // Menentukan status berdasarkan status penugasan.
+        final statusPenugasan =
+            (item['status_penugasan'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
 
-final statusPenugasan =
-    (item['status_penugasan'] ?? '')
-        .toString()
-        .trim()
-        .toLowerCase();
+        StatusPengaduan status;
 
-StatusPengaduan status;
-
-// Tugas baru belum boleh masuk daftar status.
-if (statusPenugasan == 'ditugaskan') {
-  continue;
-} else if (statusPenugasan == 'menunggu') {
-  status = StatusPengaduan.menunggu;
-} else if (statusPenugasan == 'proses') {
-  status = StatusPengaduan.proses;
-} else if (statusPenugasan == 'selesai') {
-  status = StatusPengaduan.selesai;
-} else {
-  continue;
-}
+        if (statusPenugasan == 'ditugaskan') {
+          continue;
+        } else if (statusPenugasan == 'menunggu') {
+          status = StatusPengaduan.menunggu;
+        } else if (statusPenugasan == 'proses') {
+          status = StatusPengaduan.proses;
+        } else if (statusPenugasan == 'selesai') {
+          status = StatusPengaduan.selesai;
+        } else {
+          continue;
+        }
 
         // Format tanggal.
         final tanggalMentah = laporan['tanggal_pengaduan'];
@@ -275,6 +293,7 @@ if (statusPenugasan == 'ditugaskan') {
             pengirim: pengirim,
             lokasi: (laporan['lokasi'] ?? '-').toString(),
             fotoBukti: (laporan['foto_bukti'] ?? '').toString(),
+            isAnonim: isAnonim,
           ),
         );
       }
@@ -729,7 +748,6 @@ extension StatusPengaduanLabel on StatusPengaduan {
 }
 
 class Pengaduan {
-  // ID dari database Supabase.
   final int? idPengaduan;
   final int? idPenugasan;
 
@@ -742,12 +760,12 @@ class Pengaduan {
   final String deskripsi;
   final String pengirim;
 
-  // Data lokasi dan foto bukti asli dari siswa.
   final String lokasi;
   final String fotoBukti;
-
-  // Tetap disediakan untuk contoh desain lama.
   final String fotoAsset;
+
+  // Status anonim pengaduan.
+  final bool isAnonim;
 
   const Pengaduan({
     this.idPengaduan,
@@ -763,6 +781,7 @@ class Pengaduan {
     this.lokasi = '-',
     this.fotoBukti = '',
     this.fotoAsset = 'assets/images/foto_bukti.jpg',
+    this.isAnonim = false,
   });
 
   String get judul => '$namaBarang $kondisi'.trim();
@@ -781,6 +800,7 @@ class Pengaduan {
     String? lokasi,
     String? fotoBukti,
     String? fotoAsset,
+    bool? isAnonim,
   }) {
     return Pengaduan(
       idPengaduan: idPengaduan ?? this.idPengaduan,
@@ -796,6 +816,7 @@ class Pengaduan {
       lokasi: lokasi ?? this.lokasi,
       fotoBukti: fotoBukti ?? this.fotoBukti,
       fotoAsset: fotoAsset ?? this.fotoAsset,
+      isAnonim: isAnonim ?? this.isAnonim,
     );
   }
 

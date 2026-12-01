@@ -9,7 +9,7 @@ import 'profil_siswa.dart';
 import 'widgets/bottom_nav_siswa.dart';
 import '../constants/app_colors.dart';
 
-class DashboardSiswa extends StatefulWidget {
+class DashboardSiswa extends StatefulWidget { //full karena tampilan halaman dapat berubah
   const DashboardSiswa({super.key});
 
   @override
@@ -24,14 +24,14 @@ class _DashboardSiswaState extends State<DashboardSiswa> {
 
   final supabase = Supabase.instance.client;
 
-  String namaSiswa = 'Siswa';
+  String namaSiswa = 'Siswa'; //menyimpan teks
   String? fotoProfilUrl;
 
-  int jumlahMenunggu = 0;
+  int jumlahMenunggu = 0; //menyimpan bilangan bulat 
   int jumlahProses = 0;
   int jumlahSelesai = 0;
 
-  bool sedangMemuatNama = true;
+  bool sedangMemuatNama = true; //menyimpan nilai benar atau salah 
   bool sedangMemuatStatus = true;
 
   @override

@@ -27,19 +27,25 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
   late Future<String?> futureFoto;
   late Future<String?> futureFotoPetugas;
 
+  // IDENTITAS SISWA
+  bool isAnonim = false;
+  bool identitasTerbuka = false;
+  bool sedangMemuatIdentitas = true;
+  String namaSiswa = 'Memuat...';
+
   @override
   void initState() {
     super.initState();
 
     debugPrint('===== DETAIL PENGADUAN ADMIN =====');
     debugPrint('ID: ${widget.data['id_pengaduan']}');
-    debugPrint('NAMA SISWA: ${widget.data['nama_siswa']}');
-    debugPrint('FOTO SISWA: ${widget.data['foto_bukti']}');
-    debugPrint('FOTO PETUGAS: ${widget.data['fotoBuktiPetugas']}');
 
     futureRiwayat = ambilRiwayat();
     futureFoto = ambilFoto();
     futureFotoPetugas = ambilFotoPetugas();
+
+    // Ambil status anonim langsung dari Supabase.
+    muatIdentitasAwal();
   }
 
   Map<String, dynamic> get data => widget.data;
@@ -53,6 +59,275 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
 
     return value.toString();
   }
+
+  // =======================================================
+  // MEMUAT IDENTITAS AWAL DARI SUPABASE
+  // =======================================================
+
+  bool ubahKeBool(dynamic nilai) {
+    return nilai == true ||
+        nilai.toString().toLowerCase() == 'true' ||
+        nilai.toString() == '1';
+  }
+
+  Future<void> muatIdentitasAwal() async {
+    final idPengaduan = data['id_pengaduan'];
+
+    if (idPengaduan == null) {
+      if (!mounted) return;
+
+      setState(() {
+        namaSiswa = 'Identitas tidak tersedia';
+        sedangMemuatIdentitas = false;
+      });
+      return;
+    }
+
+    try {
+      final hasil = await supabase
+          .from('pengaduan')
+          .select(
+            'id_siswa, is_anonim, identitas_admin_terbuka',
+          )
+          .eq('id_pengaduan', idPengaduan)
+          .maybeSingle();
+
+      if (hasil == null) {
+        throw Exception('Data pengaduan tidak ditemukan.');
+      }
+
+      final bool anonim = ubahKeBool(hasil['is_anonim']);
+
+      final bool terbuka =
+          ubahKeBool(hasil['identitas_admin_terbuka']);
+
+      String nama = 'Anonim';
+
+      // Nama hanya diambil jika laporan bukan anonim
+      // atau identitas sudah dibuka oleh Admin.
+      if (!anonim || terbuka) {
+        final idSiswa = hasil['id_siswa'];
+
+        if (idSiswa != null) {
+          final siswa = await supabase
+              .from('siswa')
+              .select('nama_siswa')
+              .eq('id_siswa', idSiswa)
+              .maybeSingle();
+
+          nama = siswa?['nama_siswa']?.toString() ?? '-';
+
+          if (nama.trim().isEmpty) {
+            nama = '-';
+          }
+        } else {
+          nama = '-';
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        isAnonim = anonim;
+        identitasTerbuka = anonim && terbuka;
+        namaSiswa = nama;
+        sedangMemuatIdentitas = false;
+      });
+
+      debugPrint('ANONIM: $isAnonim');
+      debugPrint('IDENTITAS ADMIN TERBUKA: $identitasTerbuka');
+      debugPrint('NAMA YANG DITAMPILKAN: $namaSiswa');
+    } catch (e) {
+      debugPrint('Gagal memuat identitas Admin: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        namaSiswa = 'Identitas tidak dapat dimuat';
+        sedangMemuatIdentitas = false;
+      });
+    }
+  }
+
+  // =======================================================
+  // LIHAT / SEMBUNYIKAN IDENTITAS SISWA
+  // =======================================================
+
+  Future<void> toggleIdentitas() async {
+    final idPengaduan = data['id_pengaduan'];
+
+    if (idPengaduan == null || sedangMemuatIdentitas) {
+      return;
+    }
+
+    final nextValue = !identitasTerbuka;
+
+    setState(() {
+      sedangMemuatIdentitas = true;
+    });
+
+    try {
+      String namaBaru = 'Anonim';
+
+      if (nextValue) {
+        // Ambil ID siswa dari tabel pengaduan.
+        final hasil = await supabase
+            .from('pengaduan')
+            .select('id_siswa')
+            .eq('id_pengaduan', idPengaduan)
+            .maybeSingle();
+
+        if (hasil == null || hasil['id_siswa'] == null) {
+          throw Exception('Data siswa tidak ditemukan.');
+        }
+
+        // Ambil nama asli siswa.
+        final siswa = await supabase
+            .from('siswa')
+            .select('nama_siswa')
+            .eq('id_siswa', hasil['id_siswa'])
+            .maybeSingle();
+
+        if (siswa == null) {
+          throw Exception('Nama siswa tidak ditemukan.');
+        }
+
+        namaBaru = siswa['nama_siswa']?.toString() ?? 'Anonim';
+
+        if (namaBaru.trim().isEmpty) {
+          namaBaru = 'Anonim';
+        }
+      }
+
+      // Update khusus identitas Admin.
+      await supabase
+          .from('pengaduan')
+          .update({
+            'identitas_admin_terbuka': nextValue,
+          })
+          .eq('id_pengaduan', idPengaduan);
+
+      if (!mounted) return;
+
+      setState(() {
+        identitasTerbuka = nextValue;
+        namaSiswa = namaBaru;
+        sedangMemuatIdentitas = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nextValue
+                ? 'Identitas siswa berhasil ditampilkan.'
+                : 'Identitas siswa berhasil disembunyikan.',
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Gagal mengubah identitas Admin: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        sedangMemuatIdentitas = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengubah identitas: $e'),
+        ),
+      );
+    }
+  }
+
+  // =======================================================
+  // TAMPILAN IDENTITAS SISWA
+  // =======================================================
+
+  Widget tampilanIdentitas() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(
+                width: 85,
+                child: Text(
+                  'Nama Siswa',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: Colors.black54,
+                  ),
+                ),
+              ),
+              const Text(
+                ':',
+                style: TextStyle(fontSize: 10),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  namaSiswa,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: Colors.black87,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          if (isAnonim && !sedangMemuatIdentitas) ...[
+            const SizedBox(height: 9),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: sedangMemuatIdentitas
+                    ? null
+                    : toggleIdentitas,
+                icon: Icon(
+                  identitasTerbuka
+                      ? Icons.visibility_off
+                      : Icons.visibility,
+                  size: 17,
+                ),
+                label: Text(
+                  identitasTerbuka
+                      ? 'Sembunyikan Identitas'
+                      : 'Lihat Identitas',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: biru,
+                  side: const BorderSide(
+                    color: Color(0xFFD1DCDC),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // =======================================================
+  // STATUS PENGADUAN
+  // =======================================================
 
   String get status {
     final nilai = ambilData(
@@ -111,13 +386,11 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
       return null;
     }
 
-    // Jika sudah berupa URL, langsung gunakan.
     if (path.startsWith('http://') ||
         path.startsWith('https://')) {
       return path;
     }
 
-    // Hilangkan nama bucket jika ikut tersimpan di path.
     if (path.startsWith('bukti-pengaduan/')) {
       path = path.replaceFirst('bukti-pengaduan/', '');
     }
@@ -142,9 +415,10 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
   // =======================================================
 
   Future<String?> ambilFoto() async {
-    final foto = data['foto']?.toString().trim().isNotEmpty == true
-        ? data['foto'].toString().trim()
-        : data['foto_bukti']?.toString().trim() ?? '';
+    final foto =
+        data['foto']?.toString().trim().isNotEmpty == true
+            ? data['foto'].toString().trim()
+            : data['foto_bukti']?.toString().trim() ?? '';
 
     if (foto.isEmpty || foto == '-') {
       debugPrint('Foto asli Siswa tidak tersedia.');
@@ -172,8 +446,6 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
             ? data['fotoBuktiPetugas'].toString().trim()
             : data['bukti_path']?.toString().trim() ?? '';
 
-    // Jika Petugas tidak mengirim foto,
-    // tidak perlu membuat Signed URL.
     if (fotoPetugas.isEmpty || fotoPetugas == '-') {
       debugPrint('Petugas tidak mengirim foto bukti penanganan.');
       return null;
@@ -251,6 +523,10 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
     return kuning;
   }
 
+  // =======================================================
+  // BUILD UTAMA
+  // =======================================================
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -291,7 +567,6 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // MEMUAT FOTO SISWA DAN FOTO PETUGAS
                 FutureBuilder<String?>(
                   future: futureFoto,
                   builder: (context, snapshotFoto) {
@@ -408,7 +683,6 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // IDENTITAS PENGADUAN
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -446,10 +720,8 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
 
           const SizedBox(height: 14),
 
-          barisInformasi(
-            'Nama Siswa',
-            ambilData('nama_siswa'),
-          ),
+          // NAMA SISWA + TOMBOL LIHAT IDENTITAS
+          tampilanIdentitas(),
 
           barisInformasi(
             'Kategori',
@@ -495,7 +767,6 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
 
           const SizedBox(height: 15),
 
-          // FOTO ASLI SISWA
           const Text(
             'Foto Pengaduan Siswa',
             style: TextStyle(
@@ -512,8 +783,6 @@ class _DetailLaporanAdminState extends State<DetailLaporanAdmin> {
             sedangMemuat: sedangMemuatFoto,
           ),
 
-          // FOTO BUKTI PETUGAS
-          // BAGIAN INI HANYA MUNCUL JIKA ADA PATH FOTO
           if (adaFotoPetugas) ...[
             const SizedBox(height: 16),
 

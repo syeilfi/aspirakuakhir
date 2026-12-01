@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,6 +25,20 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
   bool sedangMemuat = true;
   bool sedangMengubahStatus = false;
   String? pesanError;
+
+  // SORT
+  static const Map<String, String> opsiUrutan = {
+    'nama_az': 'Nama A-Z',
+    'nama_za': 'Nama Z-A',
+    'kelas': 'Kelas A-Z',
+    'aktif': 'Aktif dulu',
+    'nonaktif': 'Nonaktif dulu',
+  };
+  String urutan = 'nama_az';
+
+  // PAGINATION
+  static const int perHalaman = 10;
+  int halamanAktif = 1;
 
   @override
   void initState() {
@@ -136,6 +151,8 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
         sedangMemuat = false;
       });
     } catch (e) {
+      debugPrint('ERROR AMBIL DATA SISWA: $e');
+
       if (!mounted) return;
 
       setState(() {
@@ -145,17 +162,85 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
     }
   }
 
-  // PENCARIAN SISWA
+  // =======================================================
+  // SEARCH + SORT
+  // =======================================================
+
+  // PENCARIAN: nama, NISN, kelas
   List<Map<String, dynamic>> get siswaTerfilter {
     final kataKunci =
-        pencarianController.text.toLowerCase();
+        pencarianController.text.trim().toLowerCase();
 
     return dataSiswa.where((siswa) {
       return (siswa['nama'] ?? '')
-          .toString()
-          .toLowerCase()
-          .contains(kataKunci);
+              .toString()
+              .toLowerCase()
+              .contains(kataKunci) ||
+          (siswa['nisn'] ?? '')
+              .toString()
+              .toLowerCase()
+              .contains(kataKunci) ||
+          (siswa['kelas'] ?? '')
+              .toString()
+              .toLowerCase()
+              .contains(kataKunci);
     }).toList();
+  }
+
+  int _bandingNama(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b,
+  ) {
+    return (a['nama'] ?? '')
+        .toString()
+        .toLowerCase()
+        .compareTo((b['nama'] ?? '').toString().toLowerCase());
+  }
+
+  // HASIL PENCARIAN YANG SUDAH DIURUTKAN
+  List<Map<String, dynamic>> get siswaTerurut {
+    final list = siswaTerfilter;
+
+    int urutStatus(Map<String, dynamic> s, String duluan) {
+      return (s['status']?.toString() ?? 'aktif') == duluan
+          ? 0
+          : 1;
+    }
+
+    switch (urutan) {
+      case 'nama_za':
+        list.sort((a, b) => _bandingNama(b, a));
+        break;
+      case 'kelas':
+        list.sort((a, b) {
+          final k = (a['kelas'] ?? '')
+              .toString()
+              .toLowerCase()
+              .compareTo(
+                (b['kelas'] ?? '').toString().toLowerCase(),
+              );
+          return k != 0 ? k : _bandingNama(a, b);
+        });
+        break;
+      case 'aktif':
+        list.sort((a, b) {
+          final s = urutStatus(a, 'aktif')
+              .compareTo(urutStatus(b, 'aktif'));
+          return s != 0 ? s : _bandingNama(a, b);
+        });
+        break;
+      case 'nonaktif':
+        list.sort((a, b) {
+          final s = urutStatus(a, 'nonaktif')
+              .compareTo(urutStatus(b, 'nonaktif'));
+          return s != 0 ? s : _bandingNama(a, b);
+        });
+        break;
+      default:
+        list.sort(_bandingNama);
+    }
+
+    return list;
   }
 
   // TAMBAH SISWA
@@ -540,9 +625,147 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
     );
   }
 
+  // =======================================================
+  // BARIS URUTAN (SORT)
+  // =======================================================
+
+  Widget barisUrutan(int total) {
+    return Row(
+      children: [
+        Text(
+          '$total siswa',
+          style: const TextStyle(
+            fontSize: 11,
+            color: Color(0xFF505050),
+          ),
+        ),
+        const Spacer(),
+        PopupMenuButton<String>(
+          tooltip: 'Urutkan',
+          onSelected: (value) {
+            setState(() {
+              urutan = value;
+              halamanAktif = 1;
+            });
+          },
+          itemBuilder: (context) {
+            return opsiUrutan.entries.map((e) {
+              return PopupMenuItem<String>(
+                value: e.key,
+                child: Text(e.value),
+              );
+            }).toList();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0x33C8DFDB),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.sort, size: 16, color: biru),
+                const SizedBox(width: 5),
+                Text(
+                  opsiUrutan[urutan] ?? 'Urutkan',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: biru,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // =======================================================
+  // PAGINATION
+  // =======================================================
+
+  Widget barisPagination(int totalHalaman, int total) {
+    if (total == 0 || totalHalaman <= 1) {
+      return const SizedBox.shrink();
+    }
+
+    // tampilkan maksimal 5 nomor halaman
+    final pertama = (halamanAktif - 2)
+        .clamp(1, math.max(1, totalHalaman - 4))
+        .toInt();
+    final terakhir = math.min(totalHalaman, pertama + 4);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            onPressed: halamanAktif > 1
+                ? () => setState(() => halamanAktif--)
+                : null,
+            icon: const Icon(Icons.chevron_left),
+            color: biru,
+          ),
+          for (int p = pertama; p <= terakhir; p++)
+            GestureDetector(
+              onTap: () => setState(() => halamanAktif = p),
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 28),
+                height: 28,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: p == halamanAktif
+                      ? biru
+                      : const Color(0x33C8DFDB),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$p',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: p == halamanAktif ? Colors.white : biru,
+                  ),
+                ),
+              ),
+            ),
+          IconButton(
+            onPressed: halamanAktif < totalHalaman
+                ? () => setState(() => halamanAktif++)
+                : null,
+            icon: const Icon(Icons.chevron_right),
+            color: biru,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasilFilter = siswaTerfilter;
+    final hasilFilter = siswaTerurut;
+    final total = hasilFilter.length;
+    final totalHalaman =
+        math.max(1, (total / perHalaman).ceil());
+
+    if (halamanAktif > totalHalaman) {
+      halamanAktif = totalHalaman;
+    }
+
+    final mulai = (halamanAktif - 1) * perHalaman;
+    final selesai = math.min(total, mulai + perHalaman);
+    final dataHalaman = total == 0
+        ? <Map<String, dynamic>>[]
+        : hasilFilter.sublist(mulai, selesai);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7F8),
@@ -571,6 +794,7 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
+            // SEARCH + TAMBAH
             Row(
               children: [
                 Expanded(
@@ -583,10 +807,12 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
                     child: TextField(
                       controller: pencarianController,
                       onChanged: (value) {
-                        setState(() {});
+                        setState(() {
+                          halamanAktif = 1;
+                        });
                       },
                       decoration: const InputDecoration(
-                        hintText: 'Cari siswa...',
+                        hintText: 'Cari nama, NISN, atau kelas...',
                         hintStyle: TextStyle(
                           fontSize: 12,
                           color: Colors.grey,
@@ -636,7 +862,12 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
               ],
             ),
 
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
+
+            // SORT
+            barisUrutan(total),
+
+            const SizedBox(height: 12),
 
             Expanded(
               child: sedangMemuat
@@ -675,7 +906,7 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
                             ],
                           ),
                         )
-                      : hasilFilter.isEmpty
+                      : dataHalaman.isEmpty
                           ? const Center(
                               child: Text(
                                 'Siswa tidak ditemukan',
@@ -684,15 +915,21 @@ class _DaftarSiswaState extends State<DaftarSiswa> {
                           : RefreshIndicator(
                               onRefresh: ambilDataSiswa,
                               child: ListView.builder(
-                                itemCount: hasilFilter.length,
+                                physics:
+                                    const AlwaysScrollableScrollPhysics(),
+                                itemCount: dataHalaman.length,
                                 itemBuilder: (context, index) {
                                   return kartuSiswa(
-                                    hasilFilter[index],
+                                    dataHalaman[index],
                                   );
                                 },
                               ),
                             ),
             ),
+
+            // PAGINATION
+            if (!sedangMemuat && pesanError == null)
+              barisPagination(totalHalaman, total),
           ],
         ),
       ),
